@@ -30,6 +30,7 @@ not an inference from the template accepting arbitrary strings.
 | --- | --- | --- | --- |
 | `Qwen-Qwen3-0.6B.jinja` | boolean on/off | on | recognized positive efforts select on |
 | `Qwen3.5-4B.jinja` | boolean on/off | on | recognized positive efforts select on |
+| Original `Inkling-2-Mini/chat_template.jinja` | off / minimal / low / medium / high / xhigh / max | high (0.9) | true → high; none / false → off |
 | `openai-gpt-oss-120b.jinja` with `arch=gpt-oss` | low / medium / high, cannot disable | medium | minimal → low; xhigh / ultra → high |
 
 Supported exact names take precedence over aliases. A value outside a qualified
@@ -42,7 +43,7 @@ Unknown or edited templates retain the existing backend passthrough, including
 custom levels. Absence of a value in incomplete metadata is not evidence of
 non-support. No request is rejected merely because our model knowledge lacks
 the value. New templates must be qualified before adding another closed profile.
-These three template matches do not claim complete Qwen/GPT-OSS family coverage
+These exact template matches do not claim complete Qwen/GPT-OSS family coverage
 or inference-quality/hardware qualification.
 
 The pinned native `/props` supplies template sources, including a tool-use
@@ -82,3 +83,21 @@ documents GPT-OSS aliases and lowest-level substitution for none, and the
 [thinking documentation](https://docs.ollama.com/capabilities/thinking) documents
 default substitution. These online documents were consulted 2026-11-17;
 the source/fixture pin, not moving documentation, identifies the qualified bytes.
+
+## Inkling 2 Mini
+
+The original fixture in `tests/fixtures/inkling2-mini/` is pinned to
+Thinking Machines revision `ed40e7da625f594fc9c4990f5f66be24873c22d7`,
+SHA-256 `53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc`.
+Its source and Apache-2.0 license are retained alongside it. The same hash was
+used in native `.3` parser qualification. Names map to 0, 0.1, 0.2, 0.7, 0.9,
+0.99 and 0.99; these are effort prompts, not a change in model loop count.
+
+For this exact template, chat passes effort in `chat_template_kwargs`. Native
+top-level `reasoning_effort="none"` erases that template argument and merely
+sets `enable_thinking=false`, which the original Mini template does not read.
+Retaining the nested `none` is essential to rendering effort zero. Omission
+still leaves its high default untouched. Unknown/edited templates retain
+existing passthrough behavior. Actual generated reasoning is never discarded.
+See [the recipe](inkling2-mini.md) for the text-only generate limitation; this
+profile does not add training-span tags to the local completion renderer.

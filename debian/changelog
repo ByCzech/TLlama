@@ -1,3 +1,14 @@
+tllama (1.6.2-1) unstable; urgency=medium
+
+  * Accept audited native b12359-924e776a15 for the Inkling snapshot while
+    retaining previous per-feature identities and the existing runtime floor.
+  * Map the original Inkling 2 Mini thinking controls without losing effort
+    zero in native preprocessing; add original-template and IPC regressions.
+  * Document the .3 native recipe, physical GGUF/projector inputs and the
+    text-only generate limitation; preserve existing model and API defaults.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Sat, 21 Nov 2026 23:00:00 +0100
+
 tllama (1.6.1-1) unstable; urgency=medium
 
   * Accept audited native b12359-e148b6dbe6 with the ROCm 10.2/backport set,

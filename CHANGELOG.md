@@ -5,6 +5,22 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 1.6.2 — 2026-11-21
+
+### Changed
+
+- Accept exact native `b12359-924e776a15`, recommended package set
+  `1.0.0~dev+b12359.3-1`, while retaining previous per-feature runtime audits,
+  strict protocol/Memory API checks and the global `.1-1` package floor.
+- Add the original Inkling 2 Mini template thinking profile and retain effort
+  zero through native preprocessing. Preserve structured reasoning and tools.
+- Document pinned physical-layout IQ4_NL/projector input and existing chat/vision
+  paths. Mini text-only generate is outside this initial recipe because its
+  local renderer/parser does not support the original template/block protocol.
+
+Native compilation and real Mini GPU qualification are separate checkpoints.
+See the [1.6.2 review](docs/release-review-162.md) for checks and upgrade notes.
+
 ## 1.6.1 — 2026-11-19
 
 ### Changed

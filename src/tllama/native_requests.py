@@ -14,7 +14,7 @@ from typing import Mapping, Literal
 from tllama.helpers.chat import build_think_kwargs_ex, apply_default_system_prompt
 from tllama.helpers.common import validate_format
 from tllama.helpers.reasoning_split import detect_reasoning_format
-from tllama.helpers.thinking import select_openai_think
+from tllama.helpers.thinking import select_openai_think, thinking_profile
 from tllama.native_config import ResolvedWorkerConfig, build_native_sampling, _plain
 from tllama.native_params import freeze_values
 from tllama.native_tool_input import tool_options, tool_history
@@ -112,6 +112,12 @@ def _think_payload(think, metadata_info=None):
         raise ValueError("think must be a boolean, string or None")
     aliases = build_think_kwargs_ex(think, metadata_info)
     effort = aliases.pop("reasoning_effort", None)
+    profile = thinking_profile(metadata_info)
+    if effort is not None and profile is not None and profile.native_template_effort:
+        # Native top-level "none" erases the template effort and only switches
+        # enable_thinking off. Inkling reads the effort, so retain it directly.
+        aliases["reasoning_effort"] = effort
+        effort = None
     body = {"chat_template_kwargs": aliases} if aliases else {}
     if effort is not None:
         body["reasoning_effort"] = effort

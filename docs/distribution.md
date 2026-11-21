@@ -7,21 +7,20 @@ source installation and [hardware](hardware.md) for selecting a backend.
 
 ## Debian packages
 
-TLlama 1.6.1 is prepared as Python wheel/source archives and separate Debian
-application/documentation packages (`1.6.1-1`). The maintainer's APT archive
+TLlama 1.6.2 is prepared as Python wheel/source archives and separate Debian
+application/documentation packages (`1.6.2-1`). The maintainer's APT archive
 supplies published Debian releases. See the [changelog](../CHANGELOG.md) for
 changes and upgrade notes. Application and native runtime versions are
 independent.
 
-The recommended native set is `1.0.0~dev+b12359.2-1`, using
-`b12359-e148b6dbe6`, with ROCm 10.2 and selected native backports.
-TLlama 1.6.1 retains Debian floor `1.0.0~dev+b12359.1-1` and its reviewed
-contracts; users of that earlier supported runtime are not forced to upgrade
-solely by this Python compatibility update. Current source and application
-verification boundaries are in the [native audit](runtime-audit-100-backports.md).
-The maintainer has built and installed the new set and reported Vulkan/HIP
-inference on an AMD APU; this does not qualify all other GPUs or models.
-Historical native/HW evidence is retained in the earlier audits.
+The recommended native set is `1.0.0~dev+b12359.3-1`, using
+`b12359-924e776a15`, with Inkling 2 Mini support over the ROCm 10.2/backport base.
+TLlama 1.6.2 retains Debian floor `1.0.0~dev+b12359.1-1` and older reviewed
+contracts. The [Inkling recipe](inkling2-mini.md) specifically requires `.3-1`.
+The [current audit](runtime-audit-inkling2-mini.md) separates accepted source
+contracts from the pending native rebuild/install and real Mini GPU checks.
+The maintainer's `.2` APU Vulkan/HIP results and 1.6.1 use on several machines
+remain baseline evidence; they do not automatically qualify `.3` binaries.
 The native project has modular Debian packaging:
 
 | Package | Purpose |

@@ -44,6 +44,7 @@ original build identities and evidence.
 - [Ollama options and runtime overrides](docs/ollama-options.md).
 - [Current native public API adapters](docs/native-public-api.md).
 - [Tools and tool-result history](docs/native-tools.md).
+- [Inkling 2 Mini pinned chat/vision recipe](docs/inkling2-mini.md).
 - [Vision and projector integration](docs/native-vision.md).
 - [FIM prefix/suffix completion](docs/native-fim.md).
 - [Embedded and external MTP](docs/native-mtp.md).
@@ -64,7 +65,8 @@ original build identities and evidence.
 
 ## Qualification and release records
 
-- [Current native b12359.2 compatibility audit](docs/runtime-audit-100-backports.md).
+- [Current native Inkling b12359.3 audit](docs/runtime-audit-inkling2-mini.md).
+- [Previous native b12359.2 audit](docs/runtime-audit-100-backports.md).
 - [Original native 1.0.0 integration audit](docs/runtime-audit-100.md).
 - [Historical native 0.7.0 hardware/runtime audit](docs/runtime-audit-070.md).
 - [Runtime qualification procedures](docs/runtime-qualification-070.md).
@@ -74,6 +76,7 @@ original build identities and evidence.
 - [1.5.1 native compatibility release](docs/release-review-151.md).
 - [1.6.0 scope, upgrade notes and integration](docs/release-review-160.md).
 - [1.6.1 native update and SDK documentation](docs/release-review-161.md).
+- [1.6.2 Inkling native update and boundaries](docs/release-review-162.md).
 
 The runtime audit distinguishes accepted hardware/model recipes from source
 support and unresolved release items. A passing protocol comparison is not a

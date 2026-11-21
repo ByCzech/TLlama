@@ -21,6 +21,8 @@ class ThinkingProfile:
     values: tuple[bool | str, ...]
     default: bool | str
     aliases: tuple[tuple[str, str], ...] = ()
+    # Some templates need effort even when the native boolean is disabled.
+    native_template_effort: bool = False
 
 
 # Sources and qualification are recorded in docs/thinking-controls.md. These
@@ -28,7 +30,11 @@ class ThinkingProfile:
 _BOOLEAN = ThinkingProfile('qualified on/off template', (False, True), True)
 _GPT_OSS = ThinkingProfile('qualified GPT-OSS template', ('low', 'medium', 'high'), 'medium',
                           (('minimal', 'low'), ('xhigh', 'high'), ('ultra', 'high')))
+_INKLING_MINI = ThinkingProfile('qualified Inkling 2 Mini template',
+    (False, 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'), 'high',
+    native_template_effort=True)
 _TEMPLATES = {
+    '53a9035f3255945704b5857657cfb00c1165090c0641c4f782a0cbf268cc16dc': _INKLING_MINI,
     '87a2728cb8dc9fe424d624542f6060ec05a1d285ebbec578bb078900e33396b5': _BOOLEAN,
     'a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715': _BOOLEAN,
     'a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146': _GPT_OSS,
