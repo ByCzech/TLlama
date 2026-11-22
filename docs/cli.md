@@ -198,8 +198,10 @@ tllama stop MODEL
 
 `pull` uses the server's existing Hugging Face reference syntax and credentials;
 it is not an Ollama registry download. Human progress goes to stderr, followed
-by a success line on stdout. `--json` emits each progress object as one NDJSON
-line on stdout. HTTP errors, in-stream errors, invalid progress and a stream
+by a success line on stdout with the registered TLlama model name. `--json`
+emits each progress object as one NDJSON line on stdout; the TLlama success
+event includes the registered `model` and the local `path`. HTTP errors,
+in-stream errors, invalid progress and a stream
 ending without success all fail the command. Ctrl+C closes the client stream;
 the server's existing downloader thread is not guaranteed to stop immediately.
 The client completes cleanup of the HTTP decoding chain before returning,
@@ -213,8 +215,7 @@ come directly from the latest server event. Unknown totals keep the spinner.
 Success, failure and Ctrl+C clear and join the indicator before returning.
 Redirected stderr, `TERM=dumb` and terminals without spinner character support
 retain the readable line output without terminal control sequences. `--json`
-stays unchanged and quiet on stderr. This is client presentation only; Ollama
-progress events, HTTP requests and the daemon's download behavior are unchanged.
+keeps progress events on stdout and is quiet on stderr.
 
 `rm` deletes definitions on the selected server and reclaims their unused managed
 groups/cache. Other definitions and live reservations protect shared/busy groups.

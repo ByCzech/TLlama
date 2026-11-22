@@ -50,7 +50,7 @@ def policy(manager, monkeypatch):
 
     async def download(**kwargs):
         calls.append(("download", kwargs["repo_id"]))
-        return "/fake/m.gguf"
+        return {"path": "/fake/m.gguf", "model": "ns/repo/m"}
 
     async def digest(*args, **kwargs):
         return {"content_sha256": "digest"}

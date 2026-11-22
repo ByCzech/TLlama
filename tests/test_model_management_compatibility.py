@@ -90,14 +90,14 @@ async def test_missing_hf_file_keeps_404_and_explains_source(manager, monkeypatc
 async def test_supported_pull_preserves_literal_paths_and_stream_shapes(manager, monkeypatch, stream, reference, filename):
     monkeypatch.setattr(routes, 'model_manager', manager)
     lookup = AsyncMock(return_value=SimpleNamespace(status='found', size=10))
-    pull = AsyncMock(return_value='data/group/weights.gguf')
+    pull = AsyncMock(return_value={'path': 'data/group/weights.gguf', 'model': 'ns/repo/file'})
     monkeypatch.setattr(manager, 'fetch_hf_file_info', lookup)
     monkeypatch.setattr(manager, 'pull_hf_file', pull)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         response = await client.post('/api/pull', json={'model': reference, 'stream': stream})
     assert response.status_code == 200
     result = response.json() if stream is False else json.loads(response.text.splitlines()[-1])
-    assert result == {'status': 'success', 'path': 'data/group/weights.gguf'}
+    assert result == {'status': 'success', 'path': 'data/group/weights.gguf', 'model': 'ns/repo/file'}
     assert lookup.await_args.kwargs['filename'] == filename
     assert pull.await_args.kwargs['repo_id'] == 'ns/repo'
 

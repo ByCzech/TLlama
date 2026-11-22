@@ -80,7 +80,7 @@ def test_http_pull_uses_architecture_and_show_reports_role(manager, hf, client, 
     response = client.post('/api/pull', json={'model': name, 'stream': stream})
     assert response.status_code == 200, response.text
     result = json.loads(response.text.splitlines()[-1]) if stream else response.json()
-    assert set(result) == {'status', 'path'} and result['status'] == 'success'
+    assert set(result) == {'status', 'path', 'model'} and result['status'] == 'success'
     shown = client.post('/api/show', json={'model': name})
     assert shown.status_code == 200, shown.text
     role = 'llm' if kind == 'main' else 'draft'

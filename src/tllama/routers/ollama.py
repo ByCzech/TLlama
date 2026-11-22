@@ -265,18 +265,15 @@ async def pull_model_ollama(request: PullRequest):
 
     if stream is False:
         try:
-            local_path = await model_manager.pull_hf_file(
+            result = await model_manager.pull_hf_file(
                 repo_id=target_info["repo_id"],
                 filename=target_info["filename"],
-                token=hf_token, file_info=hf_file_info,
+                token=hf_token, file_info=hf_file_info, include_model=True,
             )
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
-        return JSONResponse({
-            "status": "success",
-            "path": local_path,
-        })
+        return JSONResponse({"status": "success", **result})
 
     async def generate():
         yield json.dumps({"status": "resolving repository"}) + "\n"
@@ -291,7 +288,7 @@ async def pull_model_ollama(request: PullRequest):
                 repo_id=target_info["repo_id"],
                 filename=target_info["filename"],
                 token=hf_token,
-                progress=progress, file_info=hf_file_info,
+                progress=progress, file_info=hf_file_info, include_model=True,
             )
         )
 
@@ -312,7 +309,7 @@ async def pull_model_ollama(request: PullRequest):
                     if done:
                         break
 
-                local_path = await download_task
+                result = await download_task
             except Exception as e:
                 yield ollama_stream_error_line(str(e))
                 return
@@ -323,10 +320,7 @@ async def pull_model_ollama(request: PullRequest):
                 download_task.cancel()
             await asyncio.gather(download_task, return_exceptions=True)
 
-        yield json.dumps({
-            "status": "success",
-            "path": local_path,
-        }) + "\n"
+        yield json.dumps({"status": "success", **result}) + "\n"
 
     return StreamingResponse(generate(), media_type="application/x-ndjson")
 

@@ -1078,10 +1078,12 @@ class ModelManager:
             "definition_name": f"{namespace}/{repo}/" + self._strip_gguf_suffix(filename_parts[-1]),
         }
 
-    def _pull_hf_file_sync(self, repo_id, filename, token=None, revision=None, progress=None, file_info=None):
+    def _pull_hf_file_sync(self, repo_id, filename, token=None, revision=None, progress=None, file_info=None,
+                           *, include_model=False):
         from tllama.repository_runtime import pull_sync
         try:
-            return pull_sync(self, repo_id, filename, token, revision, progress, file_info)
+            result = pull_sync(self, repo_id, filename, token, revision, progress, file_info)
+            return result if include_model else result['path']
         except ImportError as exc:
             raise RuntimeError("huggingface_hub is not installed. Install it to enable HuggingFace pulls.") from exc
         except ValueError as exc:
@@ -1089,9 +1091,11 @@ class ModelManager:
                 raise RuntimeError(f"{exc} Set HF_HUB_DISABLE_XET=1 if the installed hf_xet cannot be imported.") from exc
             raise
 
-    async def pull_hf_file(self, repo_id, filename, token=None, revision=None, progress=None, file_info=None):
+    async def pull_hf_file(self, repo_id, filename, token=None, revision=None, progress=None, file_info=None,
+                           *, include_model=False):
         return await _settle_owned(asyncio.create_task(asyncio.to_thread(
-            self._pull_hf_file_sync, repo_id, filename, token, revision, progress, file_info)))
+            self._pull_hf_file_sync, repo_id, filename, token, revision, progress, file_info,
+            include_model=include_model)))
 
     def _fetch_hf_file_info_sync(
         self,

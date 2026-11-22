@@ -159,9 +159,9 @@ async def _execute(args):
             return 0
         if args.operation == 'pull':
             from tllama.cli_pull import pull_progress
-            await pull_progress(client, args.model, as_json=as_json, decimal_units=args.decimal_units)
+            result = await pull_progress(client, args.model, as_json=as_json, decimal_units=args.decimal_units)
             if not as_json:
-                print(f'pulled: {args.model}')
+                print(f"pulled: {result.get('model') or args.model}")
             notifier.notify('pull_finished')
             return 0
         if args.operation == 'rm':

@@ -334,9 +334,9 @@ def test_nested_basename_collision_stays_stable_across_repeated_pulls(manager, h
     hf.add('a/model.gguf')
     hf.add('b/model.gguf', arch='qwen3')
     first = manager._pull_hf_file_sync('ns/repo', 'a/model.gguf')
-    second = manager._pull_hf_file_sync('ns/repo', 'b/model.gguf')
-    assert first != second
-    assert manager._pull_hf_file_sync('ns/repo', 'b/model.gguf') == second
+    second = manager._pull_hf_file_sync('ns/repo', 'b/model.gguf', include_model=True)
+    assert first != second['path'] and second['model'] == 'ns/repo/model_01'
+    assert manager._pull_hf_file_sync('ns/repo', 'b/model.gguf', include_model=True) == second
     assert len(hf.calls) == 2
     assert {row['id'] for row in manager._list_local_models_sync()} == {'ns/repo/model', 'ns/repo/model_01'}
 

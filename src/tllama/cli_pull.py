@@ -1,4 +1,4 @@
-"""Human pull feedback over the unchanged TLlama/Ollama progress stream."""
+"""Human pull feedback over the TLlama/Ollama progress stream."""
 
 from contextlib import aclosing
 import json
@@ -49,19 +49,21 @@ async def pull_progress(client, model, *, as_json, decimal_units):
             async for event in progress:
                 if as_json:
                     print(json.dumps(event, ensure_ascii=False), flush=True)
-                    continue
-                text = _text(event, decimal_units=decimal_units)
-                if status.enabled:
-                    current_phase = (event['status'], event.get('digest'))
-                    if previous is not None and current_phase != phase:
-                        status.clear()
-                        print(previous, file=sys.stderr, flush=True)
-                    if event['status'] == 'success':
-                        status.stop()
+                else:
+                    text = _text(event, decimal_units=decimal_units)
+                    if status.enabled:
+                        current_phase = (event['status'], event.get('digest'))
+                        if previous is not None and current_phase != phase:
+                            status.clear()
+                            print(previous, file=sys.stderr, flush=True)
+                        if event['status'] == 'success':
+                            status.stop()
+                            print(text, file=sys.stderr, flush=True)
+                        else:
+                            status.label = _terminal_text(event, text)
+                        phase = current_phase
+                    elif text != previous:
                         print(text, file=sys.stderr, flush=True)
-                    else:
-                        status.label = _terminal_text(event, text)
-                    phase = current_phase
-                elif text != previous:
-                    print(text, file=sys.stderr, flush=True)
-                previous = text
+                    previous = text
+                if event['status'] == 'success':
+                    return event

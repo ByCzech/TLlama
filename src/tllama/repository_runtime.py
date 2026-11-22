@@ -211,7 +211,7 @@ def register_pull(manager, repo_id, filename, paths, metadata, digests, source_f
                 'digests': list(digests), 'files': source_files})
     from tllama.repository_cleanup import collect_pending
     collect_pending(manager.repository, warnings=warnings)
-    return str(paths[0])
+    return {'path': str(paths[0]), 'model': name}
 
 
 def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=None, file_info=None):

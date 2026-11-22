@@ -100,7 +100,7 @@ async def test_pull_preserves_alias_precedence_token_and_stream_modes(monkeypatc
         payload['name'] = 'other/repo/file.gguf'
     resolve = Mock(return_value={'repo_id':'ns/repo','filename':'file.gguf'})
     lookup = AsyncMock(return_value=SimpleNamespace(status='found',size=10))
-    pull = AsyncMock(return_value='data/hash/weights.gguf')
+    pull = AsyncMock(return_value={'path': 'data/hash/weights.gguf', 'model': 'ns/repo/file'})
     monkeypatch.setattr(ollama.model_manager, 'resolve_hf_pull_target', resolve)
     monkeypatch.setattr(ollama.model_manager, 'fetch_hf_file_info', lookup)
     monkeypatch.setattr(ollama.model_manager, 'pull_hf_file', pull)

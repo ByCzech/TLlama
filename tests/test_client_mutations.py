@@ -18,17 +18,18 @@ from test_native_public_api import public
 def test_pull_progress_and_request(cli_server, capsys, as_json):
     events = [{'status': 'resolving repository'},
               {'status': 'downloading model', 'completed': 1500, 'total': 3000},
-              {'status': 'success', 'path': '/models/file.gguf'}]
+              {'status': 'success', 'path': '/models/file.gguf', 'model': 'org/repo/file_01'}]
     cli_server['responses']['/api/pull'] = (200, ('\n'.join(json.dumps(e) for e in events) + '\n').encode())
-    assert main(['pull', 'org/repo/file.gguf', '--host', cli_server['url']] + (['--json'] if as_json else [])) == 0
+    assert main(['pull', 'org/repo/nested/file.gguf', '--host', cli_server['url']]
+                + (['--json'] if as_json else [])) == 0
     out = capsys.readouterr()
     if as_json:
         assert [json.loads(line) for line in out.out.splitlines()] == events
         assert out.err == ''
     else:
-        assert out.out == 'pulled: org/repo/file.gguf\n'
+        assert out.out == 'pulled: org/repo/file_01\n'
         assert '1.5 KiB / 2.9 KiB' in out.err and 'success' in out.err
-    assert cli_server['calls'] == [('POST', '/api/pull', {'model': 'org/repo/file.gguf', 'stream': True})]
+    assert cli_server['calls'] == [('POST', '/api/pull', {'model': 'org/repo/nested/file.gguf', 'stream': True})]
 
 
 @pytest.mark.parametrize('status,payload,message', [

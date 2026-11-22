@@ -26,7 +26,7 @@ def test_public_pull_registers_projector_and_show_explains_its_use(manager, hf, 
     response = client.post('/api/pull', json={'model': 'ns/repo/mmproj', 'stream': stream})
     assert response.status_code == 200, response.text
     data = (json.loads(response.text.splitlines()[-1]) if stream else response.json())
-    assert set(data) == {'status', 'path'} and data['status'] == 'success'
+    assert set(data) == {'status', 'path', 'model'} and data['status'] == 'success'
     path = Path(data['path'])
     relative = path.relative_to(manager.repository.root).as_posix()
     show = client.post('/api/show', json={'model': 'ns/repo/mmproj'})
