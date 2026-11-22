@@ -232,8 +232,9 @@ async def pull_model_ollama(request: PullRequest):
     if not model_ref:
         raise HTTPException(status_code=400, detail="Missing model name")
 
+    extension = {'model_ext': request.model_ext} if request.model_ext is not None else {}
     try:
-        target_info = model_manager.resolve_hf_pull_target(model_ref)
+        target_info = model_manager.resolve_hf_pull_target(model_ref, **extension)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=with_contract_hint(e, PULL_HINT)) from e
 
@@ -268,7 +269,7 @@ async def pull_model_ollama(request: PullRequest):
             result = await model_manager.pull_hf_file(
                 repo_id=target_info["repo_id"],
                 filename=target_info["filename"],
-                token=hf_token, file_info=hf_file_info, include_model=True,
+                token=hf_token, file_info=hf_file_info, include_model=True, **extension,
             )
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
@@ -288,7 +289,7 @@ async def pull_model_ollama(request: PullRequest):
                 repo_id=target_info["repo_id"],
                 filename=target_info["filename"],
                 token=hf_token,
-                progress=progress, file_info=hf_file_info, include_model=True,
+                progress=progress, file_info=hf_file_info, include_model=True, **extension,
             )
         )
 

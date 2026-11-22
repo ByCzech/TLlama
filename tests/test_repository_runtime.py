@@ -16,10 +16,12 @@ from tllama.config import BackendConfig, ConfigError
 from tllama.helpers import metadata_cache
 from tllama.helpers.model_toml import parse_model_toml
 from tllama.model_definitions import create_definition, copy_definition
+from tllama.repository_info import info_path
 from tllama.repository_layout import REPOSITORY_FORMAT
 from tllama.repository_names import definition_path
 from tllama.repository_runtime import origin_path, MARKER
 from tllama.repository_store import prepare_group
+from tllama.routers import ollama
 from test_model_create import gguf_file
 
 
@@ -363,35 +365,60 @@ def test_projector_pull_registers_a_helper_without_becoming_a_main_model(manager
     assert [row['id'] for row in manager._list_local_models_sync('mmproj')] == ['ns/repo/mmproj']
 
 
-def test_pull_completes_shards_and_rechecks_every_remote_member(manager, hf):
-    first = hf.add('split/model-00001-of-00002.gguf', shard=0, count=2)
-    second = hf.add('split/model-00002-of-00002.gguf', shard=1, count=2)
+@pytest.mark.parametrize('extension', [None, '.gguf_file', ''])
+def test_pull_completes_shards_and_rechecks_every_remote_member(manager, hf, extension):
+    suffix = '.gguf' if extension is None else extension
+    first_name = 'split/model-00001-of-00002' + suffix
+    second_name = 'split/model-00002-of-00002' + suffix
+    first = hf.add(first_name, shard=0, count=2)
+    second = hf.add(second_name, shard=1, count=2)
     progress = PullProgress()
-    path = Path(manager._pull_hf_file_sync('ns/repo', 'split/model-00001-of-00002.gguf', progress=progress))
+    path = Path(manager._pull_hf_file_sync('ns/repo', first_name, progress=progress, model_ext=extension))
     assert sorted(p.name for p in path.parent.glob('*.gguf')) == ['weights-00001-of-00002.gguf', 'weights-00002-of-00002.gguf']
     assert progress.snapshot() == (len(first) + len(second),) * 2
-    assert len(hf.calls) == 2
-    assert manager._pull_hf_file_sync('ns/repo', 'split/model-00001-of-00002.gguf') == str(path)
-    assert len(hf.calls) == 2 and len(hf.lookups) == 2
-    hf.add('split/model-00002-of-00002.gguf', shard=1, count=2, arch='qwen3')
-    changed = manager._pull_hf_file_sync('ns/repo', 'split/model-00001-of-00002.gguf')
+    assert hf.calls == [('ns/repo', first_name), ('ns/repo', second_name)]
+    assert manager._pull_hf_file_sync('ns/repo', first_name, model_ext=extension) == str(path)
+    assert hf.calls == hf.lookups == [('ns/repo', first_name), ('ns/repo', second_name)]
+    hf.add(second_name, shard=1, count=2, arch='qwen3')
+    changed = manager._pull_hf_file_sync('ns/repo', first_name, model_ext=extension)
     assert changed != str(path) and len(hf.calls) == 4
 
 
-@pytest.mark.parametrize('failure', ['network', 'bad-header', 'continuation'])
+@pytest.mark.parametrize('extension,stream', [('.gguf_file', True), ('.bin', False), ('', True)])
+def test_public_pull_stores_explicit_extension_as_origin_only(manager, hf, client, monkeypatch, extension, stream):
+    monkeypatch.setattr(ollama, 'model_manager', manager)
+    filename = 'nested/model.v1' + extension
+    raw = hf.add(filename)
+    response = client.post('/api/pull', json={'model': 'ns/repo/nested/model.v1', 'model_ext': extension,
+                                             'stream': stream})
+    assert response.status_code == 200, response.text
+    result = json.loads(response.text.splitlines()[-1]) if stream else response.json()
+    path = Path(result['path'])
+    assert result['model'] == 'ns/repo/model.v1'
+    assert path.name == 'weights.gguf' and path.read_bytes() == raw
+    assert info_path(path).read_text().splitlines() == [Path(filename).name]
+    origin = json.loads((manager.models_dir / origin_path('ns/repo', filename)).read_text())
+    assert origin['files'] == [filename]
+    assert hf.calls == hf.lookups == [('ns/repo', filename)]
+
+
+@pytest.mark.parametrize('failure', ['network', 'bad-header', 'bad-header-custom-extension', 'continuation'])
 def test_failed_pull_never_publishes_partial_data_or_definition(manager, hf, failure):
     filename = 'model.gguf'
+    extension = None
     if failure == 'network':
         filename = 'model-00001-of-00002.gguf'
         hf.add(filename, shard=0, count=2)
         hf.files['ns/repo', 'model-00002-of-00002.gguf'] = OSError('network failed')
-    elif failure == 'bad-header':
+    elif failure in {'bad-header', 'bad-header-custom-extension'}:
+        if failure == 'bad-header-custom-extension':
+            filename, extension = 'model.bin', '.bin'
         hf.files['ns/repo', filename] = b'not GGUF'
     else:
         filename = 'model-00002-of-00002.gguf'
         hf.add(filename, shard=1, count=2)
     with pytest.raises(Exception):
-        manager._pull_hf_file_sync('ns/repo', filename)
+        manager._pull_hf_file_sync('ns/repo', filename, model_ext=extension)
     assert not list((manager.models_dir / 'data').iterdir())
     assert not list(manager.models_dir.rglob('*.toml'))
     assert not list((manager.models_dir / '.tllama/downloads').iterdir())

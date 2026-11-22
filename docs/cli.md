@@ -192,11 +192,19 @@ Existing valid persistent caches survive a daemon restart.
 ```sh
 tllama pull org/repository/file.gguf
 tllama pull org/repository/file.gguf --json
+tllama pull org/repository/subdir/file --model-ext .gguf_file
+tllama pull org/repository/subdir/file --model-ext ""
 tllama rm first-model second-model
 tllama stop MODEL
 ```
 
-`pull` uses the server's existing Hugging Face reference syntax and credentials;
+`--model-ext` appends the supplied extension verbatim to the remote name. Include
+its leading dot, or pass an empty string to use the exact name. This option
+requires daemon support. TLlama validates the GGUF content and uses its usual
+`.gguf` names for stored weights. In direct `/api/pull` calls the optional JSON
+field is `model_ext`, with the same semantics.
+
+`pull` uses the server's Hugging Face reference syntax and credentials;
 it is not an Ollama registry download. Human progress goes to stderr, followed
 by a success line on stdout with the registered TLlama model name. `--json`
 emits each progress object as one NDJSON line on stdout; the TLlama success

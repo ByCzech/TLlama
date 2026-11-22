@@ -81,7 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
         elif name == 'run':
             from tllama.cli_run import add_run_options
             add_run_options(command)
-        elif name in {'pull', 'stop'}:
+        elif name == 'pull':
+            command.add_argument('model')
+            command.add_argument('--model-ext', metavar='EXT',
+                                 help='Append this remote filename extension, including the dot. Use "" for an exact name.')
+        elif name == 'stop':
             command.add_argument('model')
         elif name == 'rm':
             command.add_argument('models', nargs='+')
@@ -159,7 +163,8 @@ async def _execute(args):
             return 0
         if args.operation == 'pull':
             from tllama.cli_pull import pull_progress
-            result = await pull_progress(client, args.model, as_json=as_json, decimal_units=args.decimal_units)
+            result = await pull_progress(client, args.model, as_json=as_json, decimal_units=args.decimal_units,
+                                         model_ext=args.model_ext)
             if not as_json:
                 print(f"pulled: {result.get('model') or args.model}")
             notifier.notify('pull_finished')

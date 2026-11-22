@@ -18,6 +18,7 @@ class ShowRequest(ModelReferenceRequest):
 
 
 class PullRequest(ModelReferenceRequest):
+    model_ext: StrictStr | None = None
     runner: StrictStr | None = None
     username: StrictStr | None = None
     password: StrictStr | None = None

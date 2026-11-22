@@ -452,10 +452,13 @@ class TLlamaClient:
         except httpx.HTTPError as exc:
             raise self._transport_error(exc) from None
 
-    async def pull(self, model):
+    async def pull(self, model, *, model_ext=None):
         """Yield validated progress; callers must consume or close the generator."""
+        payload = {'model': model, 'stream': True}
+        if model_ext is not None:
+            payload['model_ext'] = model_ext
         try:
-            async with aclosing(self._response_lines('api/pull', {'model': model, 'stream': True})) as lines:
+            async with aclosing(self._response_lines('api/pull', payload)) as lines:
                 async for line in lines:
                     if not line.strip():
                         continue

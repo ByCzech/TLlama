@@ -84,6 +84,17 @@ async def test_missing_hf_file_keeps_404_and_explains_source(manager, monkeypatc
     pull.assert_not_awaited()
 
 
+@pytest.mark.parametrize('extension', ['bin', '../different', '.foo/bar', True])
+async def test_invalid_model_extension_fails_before_remote_lookup(manager, monkeypatch, extension):
+    monkeypatch.setattr(routes, 'model_manager', manager)
+    lookup = AsyncMock(side_effect=AssertionError('invalid extension reached HF'))
+    monkeypatch.setattr(manager, 'fetch_hf_file_info', lookup)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        response = await client.post('/api/pull', json={'model': 'ns/repo/model', 'model_ext': extension})
+    assert response.status_code == 400
+    lookup.assert_not_awaited()
+
+
 @pytest.mark.parametrize('stream', [False, True, None])
 @pytest.mark.parametrize('reference,filename', [('ns/repo/file', 'file.gguf'),
     ('ns/repo/sub/file.gguf', 'sub/file.gguf'), ('ns/repo/blob/main/file', 'blob/main/file.gguf')])

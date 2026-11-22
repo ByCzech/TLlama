@@ -1,5 +1,6 @@
 """Current repository format, definition transactions and HF publication."""
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -154,7 +155,7 @@ def read_origin(manager, repo_id, filename):
         return {}
 
 
-def register_pull(manager, repo_id, filename, paths, metadata, digests, source_files):
+def register_pull(manager, repo_id, filename, base, paths, metadata, digests, source_files):
     """Called with the repository lock, after whole-group publication."""
     manager.repository.record_names(paths, [Path(remote).name for remote in source_files])
     relative = paths[0].relative_to(manager.repository.root).as_posix()
@@ -170,7 +171,6 @@ def register_pull(manager, repo_id, filename, paths, metadata, digests, source_f
     else:
         model_type = 'mmproj' if metadata.get('is_projector') else 'main'
     role = 'llm' if model_type == 'main' else model_type
-    base = repo_id + '/' + Path(filename).name[:-5]
     candidates = [base] + [base + f'_{number:02d}' for number in range(1, 100)]
     previous = index.get('model')
     if isinstance(previous, str) and previous in candidates:
@@ -214,20 +214,30 @@ def register_pull(manager, repo_id, filename, paths, metadata, digests, source_f
     return {'path': str(paths[0]), 'model': name}
 
 
-def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=None, file_info=None):
+def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=None, file_info=None,
+              *, model_ext=None):
     """Stage downloads privately; publish/register under one repository lock."""
     ensure_format(manager.repository)
     from huggingface_hub import hf_hub_download
     from tllama.backend import _hf_tqdm_class_for
     from tllama.repository_names import encode_component
     parts = filename.split('/')
-    if (not filename.lower().endswith('.gguf') or len(repo_id.split('/')) != 2 or any(part in {'', '.', '..'} or '\\' in part
+    if (len(repo_id.split('/')) != 2 or any(part in {'', '.', '..'} or '\\' in part
             for part in [*repo_id.split('/'), *parts])):
         raise ValueError('Invalid Hugging Face repository/file reference.')
     for part in [*repo_id.split('/'), *parts]:
         encode_component(part)
+    gguf_basename = parts[-1]
+    if model_ext is None:
+        if not gguf_basename.lower().endswith('.gguf'):
+            raise ValueError('Invalid Hugging Face repository/file reference.')
+    elif gguf_basename.endswith(model_ext):
+        gguf_basename = gguf_basename.removesuffix(model_ext) + '.gguf'
+    else:
+        raise ValueError('Hugging Face filename does not match the requested extension.')
+    base = repo_id + '/' + gguf_basename[:-5]
     with manager.repository.lock():
-        destination(manager, repo_id + '/' + parts[-1][:-5])
+        destination(manager, base)
     index = read_origin(manager, repo_id, filename)
     # Reuse only after checking every remote shard, not just the first one.
     if (revision is None and isinstance(index.get('files'), list) and index['files']
@@ -244,7 +254,10 @@ def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=No
                 group = None
                 try:
                     first = require_data_reference(manager, index['path'])
-                    names = shard_names(first.name, read_gguf_metadata(str(first)))
+                    header = read_gguf_metadata(str(first))
+                    names = shard_names(first.name, header)
+                    if model_ext is not None:
+                        shard_names(gguf_basename, header)
                     group = prepare_group([first.parent / name for name in names], cache_dir=manager.metadata_cache_dir, repository=manager.repository)
                 except (OSError, KeyError, ValueError, TypeError):
                     pass
@@ -262,7 +275,7 @@ def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=No
                         size = sum(path.stat().st_size for path in group.sources)
                         progress.set_total(size)
                         progress.add(size)
-                    return register_pull(manager, repo_id, filename, group.sources, group.metadata,
+                    return register_pull(manager, repo_id, filename, base, group.sources, group.metadata,
                                          group.digests, index['files'])
     # completed already accumulates bytes across bars; total must likewise
     # cover the whole split group instead of being reset by each shard.
@@ -289,12 +302,16 @@ def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=No
                 raise ValueError('HF downloader returned a path outside its owned staging directory.')
             return result
         first = download(filename)
-        names = shard_names(first.name, read_gguf_metadata(str(first)))
+        names = shard_names(gguf_basename, read_gguf_metadata(str(first)))
+        remote_names = names if model_ext is None else [name[:-5] + model_ext for name in names]
         remote_parent = Path(filename).parent
-        files = [(remote_parent / name).as_posix() for name in names]
+        files = [(remote_parent / name).as_posix() for name in remote_names]
         sources = [first] + [download(remote) for remote in files[1:]]
-        group = prepare_group(sources)
+        group = prepare_group(sources, names=names)
+        # Validation uses conventional shard names. Record the literal remote
+        # basenames when publishing the weights and their provenance.
+        group = replace(group, names=tuple(remote_names))
         with manager.repository.lock():
             pin.update(groups=[group.relative_paths[0].parts[1]])
             paths = manager.repository.publish(group, link_owned=True)
-            return register_pull(manager, repo_id, filename, paths, group.metadata, group.digests, files)
+            return register_pull(manager, repo_id, filename, base, paths, group.metadata, group.digests, files)

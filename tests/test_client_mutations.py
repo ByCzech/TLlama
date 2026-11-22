@@ -32,6 +32,15 @@ def test_pull_progress_and_request(cli_server, capsys, as_json):
     assert cli_server['calls'] == [('POST', '/api/pull', {'model': 'org/repo/nested/file.gguf', 'stream': True})]
 
 
+@pytest.mark.parametrize('extension', ['.gguf_file', ''])
+def test_pull_forwards_explicit_model_extension(cli_server, capsys, extension):
+    cli_server['responses']['/api/pull'] = (200, b'{"status":"success","model":"org/repo/model.v1"}\n')
+    model = 'org/repo/nested/model.v1'
+    assert main(['pull', model, '--model-ext', extension, '--host', cli_server['url']]) == 0
+    assert capsys.readouterr().out == 'pulled: org/repo/model.v1\n'
+    assert cli_server['calls'] == [('POST', '/api/pull', {'model': model, 'stream': True, 'model_ext': extension})]
+
+
 @pytest.mark.parametrize('status,payload,message', [
     (404, b'{"error":"file missing"}', 'file missing'),
     (200, b'{"status":"downloading model"}\n{"error":"download failed"}\n', 'download failed'),

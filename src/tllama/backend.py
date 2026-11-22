@@ -1056,7 +1056,7 @@ class ModelManager:
             encode_component(part)
         return parts
 
-    def resolve_hf_pull_target(self, model_ref: str) -> Dict[str, Any]:
+    def resolve_hf_pull_target(self, model_ref: str, *, model_ext: str | None = None) -> Dict[str, Any]:
         parts = self._split_model_reference(model_ref)
 
         if len(parts) < 3:
@@ -1069,20 +1069,28 @@ class ModelManager:
         repo = parts[1]
         filename_parts = parts[2:]
 
-        filename_parts[-1] = self._normalize_pull_filename(filename_parts[-1])
+        basename = filename_parts[-1]
+        if model_ext is None:
+            filename_parts[-1] = self._normalize_pull_filename(basename)
+            basename = self._strip_gguf_suffix(filename_parts[-1])
+        else:
+            if model_ext and not model_ext.startswith('.'):
+                raise ValueError('Hugging Face model extension must start with a dot or be empty.')
+            filename_parts[-1] = basename + model_ext
+            encode_component(filename_parts[-1])
         filename = "/".join(filename_parts)
 
         return {
             "model_ref": "/".join(parts), "namespace": namespace, "repo": repo,
             "repo_id": f"{namespace}/{repo}", "filename": filename,
-            "definition_name": f"{namespace}/{repo}/" + self._strip_gguf_suffix(filename_parts[-1]),
+            "definition_name": f"{namespace}/{repo}/{basename}",
         }
 
     def _pull_hf_file_sync(self, repo_id, filename, token=None, revision=None, progress=None, file_info=None,
-                           *, include_model=False):
+                           *, include_model=False, model_ext=None):
         from tllama.repository_runtime import pull_sync
         try:
-            result = pull_sync(self, repo_id, filename, token, revision, progress, file_info)
+            result = pull_sync(self, repo_id, filename, token, revision, progress, file_info, model_ext=model_ext)
             return result if include_model else result['path']
         except ImportError as exc:
             raise RuntimeError("huggingface_hub is not installed. Install it to enable HuggingFace pulls.") from exc
@@ -1092,10 +1100,10 @@ class ModelManager:
             raise
 
     async def pull_hf_file(self, repo_id, filename, token=None, revision=None, progress=None, file_info=None,
-                           *, include_model=False):
+                           *, include_model=False, model_ext=None):
         return await _settle_owned(asyncio.create_task(asyncio.to_thread(
             self._pull_hf_file_sync, repo_id, filename, token, revision, progress, file_info,
-            include_model=include_model)))
+            include_model=include_model, model_ext=model_ext)))
 
     def _fetch_hf_file_info_sync(
         self,

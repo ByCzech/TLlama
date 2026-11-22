@@ -67,10 +67,15 @@ tllama --host 127.0.0.1:54800 pull namespace/repository/path/to/model.gguf
 {"model":"namespace/repository/path/to/model.gguf","stream":false}
 ```
 
-The `.gguf` suffix may be omitted. `model` takes precedence over legacy `name`.
-Omitted/true/null `stream` returns NDJSON progress ending in `status: "success"`;
-false returns a single success JSON object with the managed `path`. Failures
-after streaming begins use an NDJSON `error` and do not emit success.
+The `.gguf` suffix may be omitted. With `model_ext`, give `model` without the
+extension to append. The supplied `model_ext` includes its leading dot, or is
+`""` to use the exact remote name. TLlama reads the GGUF header regardless of
+that extension. `model` takes precedence over legacy `name`.
+
+Omitted/true/null `stream` returns NDJSON progress. With `stream: false`, the
+response is a single JSON object. Both success forms include `status: "success"`,
+the registered `model` name and the managed `path`. Failures after streaming
+begins use an NDJSON `error` and do not emit success.
 
 For example, `qwen3:8b` is an Ollama registry tag, not a TLlama HF file
 reference. A full `https://huggingface.co/.../blob/main/...` or `resolve/main`

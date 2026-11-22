@@ -41,11 +41,12 @@ def _terminal_text(event, text):
     return text[:width]
 
 
-async def pull_progress(client, model, *, as_json, decimal_units):
+async def pull_progress(client, model, *, as_json, decimal_units, model_ext=None):
     previous, phase = None, None
     async with WaitStatus(_terminal_text({}, 'resolving repository'),
                           enabled=not as_json and _columns() >= 3) as status:
-        async with aclosing(client.pull(model)) as progress:
+        options = {'model_ext': model_ext} if model_ext is not None else {}
+        async with aclosing(client.pull(model, **options)) as progress:
             async for event in progress:
                 if as_json:
                     print(json.dumps(event, ensure_ascii=False), flush=True)
