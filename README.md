@@ -64,25 +64,25 @@ Version 1.4.1 records original GGUF filenames in optional plain-text `.inf`
 companions, keeping the same stored weights, content addresses and model IDs.
 Version 1.5.0 adds typed standalone helpers, explicit speculative strategies,
 single-line pull progress and upload staging cleanup/reuse. See the
-[release scope and qualification](docs/release-review-150.md).
+[release scope and qualification](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-150.md).
 Version 1.5.1 adopts native `b12359-c0819bbbae` (llama.cpp v1.0.0 plus project
 changes); Debian requires the matching runtime series or newer. It does not
 change model settings or enable additional native features automatically.
-See the [1.5.1 release review](docs/release-review-151.md).
+See the [1.5.1 release review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-151.md).
 
 Version 1.6.0 adds external MTP management, per-device residency limits,
 repository/startup improvements and offline show diagnostics. Chat reasoning
 responses now use `reasoning`; `reasoning_content` remains an input alias.
-See the [1.6.0 release review and upgrade notes](docs/release-review-160.md).
+See the [1.6.0 release review and upgrade notes](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-160.md).
 
 Version 1.6.1 accepts native `b12359-e148b6dbe6` with the ROCm 10.2 package
 set and selected native fixes, and documents existing SDK/API limits. Earlier
-audited runtimes remain supported. See the [1.6.1 review](docs/release-review-161.md).
+audited runtimes remain supported. See the [1.6.1 review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-161.md).
 
 Version 1.6.2 accepts native `b12359-924e776a15` and adds the original Inkling
 2 Mini thinking mapping and a pinned text/vision chat recipe. Mini text uses
 the chat endpoints; its text-only generate path remains outside this recipe.
-See the [1.6.2 review](docs/release-review-162.md).
+See the [Inkling recipe](docs/inkling2-mini.md).
 
 Upgrading from 1.4.1 through 1.6.2 needs no repository conversion or cache reset. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)
@@ -331,7 +331,7 @@ pytest -q
 
 See [development.md](docs/development.md) for focused checks and hardware smoke
 scripts, and [native-config.md](docs/native-config.md) for the supported runtime
-vocabulary. The [documentation review](docs/release-review-100.md) records the pre-1.0.0
+vocabulary. The [documentation review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-100.md) records the pre-1.0.0
 checks and remaining release decisions. TLlama-owned settings are explicit contracts; new upstream options
 are not automatically public API features.
 

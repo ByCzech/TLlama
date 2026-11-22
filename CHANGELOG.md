@@ -19,7 +19,7 @@ are independent of the separately packaged `tllama-server` native runtime.
   local renderer/parser does not support the original template/block protocol.
 
 Native compilation and real Mini GPU qualification are separate checkpoints.
-See the [1.6.2 review](docs/release-review-162.md) for checks and upgrade notes.
+See the [Inkling recipe](docs/inkling2-mini.md) and [installation notes](docs/distribution.md).
 
 ## 1.6.1 — 2026-11-19
 
@@ -36,7 +36,7 @@ See the [1.6.2 review](docs/release-review-162.md) for checks and upgrade notes.
   binary GGUF upload. Clarify the matching native-package ROCm transition.
 
 No new HTTP API, own SDK, audio implementation or model-definition syntax is
-introduced. See the [1.6.1 review](docs/release-review-161.md).
+introduced. See the [1.6.1 review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-161.md).
 
 ## 1.6.0 — 2026-11-17
 
@@ -92,7 +92,7 @@ introduced. See the [1.6.1 review](docs/release-review-161.md).
   Debian floor `1.0.0~dev+b12359.1-1`. Sampling, KV, mmap and default speculative
   settings are unchanged. Attaching a draft does not activate speculation.
 
-See the [1.6.0 release review](docs/release-review-160.md) for the selected
+See the [1.6.0 release review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-160.md) for the selected
 scope, qualification boundaries and final integration checkpoints.
 
 ## 1.5.1 — 2026-11-16
@@ -116,7 +116,7 @@ scope, qualification boundaries and final integration checkpoints.
 No repository conversion, cache reset, reimport or content-hash change is
 required. Sampling, KV, mmap, placement, speculation and public HTTP contracts
 are unchanged. External MTP management, repo/startup cleanup and per-device
-limits remain later work. See [the release review](docs/release-review-151.md)
+limits remain later work. See [the release review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-151.md)
 for the distinction between source/automated checks and actual hardware smoke.
 
 ## 1.5.0 — 2026-11-13
@@ -191,7 +191,7 @@ for the distinction between source/automated checks and actual hardware smoke.
 - Restart the upgraded daemon. This application release does not rebuild or
   bundle `tllama-server`; the captured DFlash contract uses native
   `b11850-0e9433bfd3`. GPU/model/backend qualification remains bounded by the
-  evidence in [the release review](docs/release-review-150.md). DFlash is opt-in
+  evidence in [the release review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-150.md). DFlash is opt-in
   and can be slower than ordinary decoding; acceleration is not guaranteed.
 - Repository-root unification and further warm-cache startup optimization are
   deferred to a later cleanup release; they are not part of this update.
@@ -499,7 +499,7 @@ Debian client/daemon package.
   and Debian packaging provide managed Linux installation.
 
 See the [release commit](https://github.com/ByCzech/TLlama/commit/2432a5dc6e2a71d8e738a51aef92fecf089252d5),
-[release review](docs/release-review-100.md) and
+[release review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-100.md) and
 [runtime qualification](docs/runtime-qualification-070.md) for historical
 scope and evidence. Persistent REPL history and additional platform installers
 remain future work.

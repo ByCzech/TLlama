@@ -71,12 +71,6 @@ original build identities and evidence.
 - [Historical native 0.7.0 hardware/runtime audit](docs/runtime-audit-070.md).
 - [Runtime qualification procedures](docs/runtime-qualification-070.md).
 - [Decision qualification procedures](docs/decision-qualification-070.md).
-- [Pre-1.0.0 documentation review](docs/release-review-100.md).
-- [1.5.0 release scope and qualification](docs/release-review-150.md).
-- [1.5.1 native compatibility release](docs/release-review-151.md).
-- [1.6.0 scope, upgrade notes and integration](docs/release-review-160.md).
-- [1.6.1 native update and SDK documentation](docs/release-review-161.md).
-- [1.6.2 Inkling native update and boundaries](docs/release-review-162.md).
 
 The runtime audit distinguishes accepted hardware/model recipes from source
 support and unresolved release items. A passing protocol comparison is not a

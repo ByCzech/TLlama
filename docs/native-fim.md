@@ -79,4 +79,4 @@ If the results identify a TLlama defect, a corrective release will follow as
 needed. Existing protocol evidence remains valid within its documented scope;
 this scheduling decision does not certify generated code or resolve the cause
 of the observed quality limitations. See the
-[release disposition](release-review-100.md#remaining-release-decisions).
+[release disposition](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-100.md#remaining-release-decisions).

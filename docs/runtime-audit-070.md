@@ -111,7 +111,7 @@ changed native identity separate from the reviewed results above.
 
 The complete source documentation review was performed in 0128 and supplemented
 by 0129/0130 and the 0131 permissions guide. The
-[review record](release-review-100.md) retains the checked scope and validation;
+[review record](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-100.md) retains the checked scope and validation;
 this audit does not require repeating completed reviews or accepted captures.
 
 The remaining operational checks are the full user pytest result after 0131

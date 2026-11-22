@@ -148,6 +148,6 @@ offline package smoke and version handling. Build the Python wheel/source
 archive from the final release tag so setuptools-scm derives the intended
 version; Debian builds derive it from `debian/changelog`.
 
-The [1.0.0 documentation review](release-review-100.md) is a historical record,
+The [1.0.0 documentation review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-100.md) is a historical record,
 not the current release checklist. Personal planning/handoff Markdown lives
 outside the Git repository.

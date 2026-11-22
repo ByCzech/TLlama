@@ -120,5 +120,5 @@ Installer formats, CPU architectures, signing/notarization, update channels,
 bundled SDK versions and release dates remain to be selected and validated.
 No MSI, DMG, universal binary, self-updater or cross-platform feature parity is
 promised by the present source tree. Release changes are tracked in the
-[changelog](../CHANGELOG.md); the [1.0.0 review record](release-review-100.md)
+[changelog](../CHANGELOG.md); the [1.0.0 review record](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-100.md)
 retains its historical review and qualification decisions.

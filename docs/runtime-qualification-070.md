@@ -8,7 +8,7 @@ hardware/feature scope and unresolved limits are in
 retain their original scope; their statements about unchanged allowlists
 describe those earlier patches, not the current policy. Completed captures
 need not be repeated solely because the audit identity has been promoted.
-The [documentation review](release-review-100.md) records the subsequent 0128
+The [documentation review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-100.md) records the subsequent 0128
 corrections and remaining release work.
 
 Target: `b11850-0e9433bfd3`, native commit
