@@ -1,8 +1,8 @@
 """Prepare text/image chat payloads from a lease's resolved configuration.
 
 No model lookup, transport, prompt rendering or public route selection occurs
-here. Text generate rendering and live vision capability checks live in
-native_routes; image generate uses the same native chat preparation as vision.
+here. Generate route selection and live vision capability checks live in
+native_routes.
 """
 
 from __future__ import annotations
@@ -181,9 +181,7 @@ def prepare_ollama_chat(request, *, resolved: ResolvedWorkerConfig, metadata_inf
                         normalized_messages=normalized_messages)
 
 
-def prepare_ollama_generate_images(request, *, resolved: ResolvedWorkerConfig, metadata_info=None, normalized_messages):
-    # The native chat template inserts image markers; tokenizing a locally
-    # rendered text prompt would discard the multimodal input structure.
+def prepare_ollama_generate_chat(request, *, resolved: ResolvedWorkerConfig, metadata_info=None, normalized_messages):
     return prepare_chat([], request.options, resolved=resolved, metadata_info=metadata_info,
                         think=request.think, response_format=_ollama_response_format(request.format),
                         normalized_messages=normalized_messages)

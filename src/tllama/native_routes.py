@@ -15,7 +15,7 @@ from tllama.errors import ollama_stream_error_line, openai_stream_error_frame
 from tllama.helpers.common import get_iso_time, validate_format, validate_sampling_options
 from tllama.helpers.prompt_render import render_generate_text
 from tllama.helpers.reasoning_split import detect_reasoning_format, completion_reasoning_format
-from tllama.helpers.thinking import normalize_think, openai_effort_values
+from tllama.helpers.thinking import normalize_think, openai_effort_values, uses_inkling_mini_template
 from tllama.helpers.vision import content_carries_images, request_carries_images, NO_MULTIMODAL_SUPPORT
 from tllama.native_api import (NativeAPI, ReplyContext, ollama_response, openai_response,
                               ollama_stream, openai_stream, public_error)
@@ -25,7 +25,7 @@ from tllama.ollama_context import prepare_ollama_context, truncate_completion
 from tllama.native_fim import prepare_fim, validate_fim_input
 from tllama.native_tool_input import tool_options
 from tllama.native_requests import (NativeRequest, prepare_ollama_chat, prepare_openai_chat,
-                                   prepare_completion, prepare_ollama_generate_images,
+                                   prepare_completion, prepare_ollama_generate_chat,
                                    _response_format, normalize_chat_input, openai_sampling_options)
 from tllama.residency import _settle_owned
 from tllama.worker import WorkerProtocolError
@@ -73,6 +73,14 @@ class NativeStreamingResponse(StreamingResponse):
             await self.background()
 
 
+def _normalize_generate_messages(request):
+    messages = []
+    if request.system is not None:
+        messages.append({"role": "system", "content": request.system})
+    messages.append({"role": "user", "content": request.prompt, "images": request.images})
+    return normalize_chat_input(messages)
+
+
 def _validate(request, api, kind):
     if api == "ollama":
         normalize_think(request.think)
@@ -90,11 +98,7 @@ def _validate(request, api, kind):
                     raise ValueError("Images in /api/generate do not support raw mode")
                 if request.template is not None:
                     raise ValueError("Images in /api/generate use the model template; request template is unsupported")
-                messages = []
-                if request.system is not None:
-                    messages.append({"role": "system", "content": request.system})
-                messages.append({"role": "user", "content": request.prompt, "images": request.images})
-                return normalize_chat_input(messages)
+                return _normalize_generate_messages(request)
     else:
         openai_effort_values(request)
         validate_sampling_options(openai_sampling_options(request))
@@ -130,6 +134,13 @@ def lease_metadata(lease):
 async def _completion_request(request, lease, metadata) -> NativeRequest:
     if request.suffix is not None:
         return await prepare_fim(request, lease, metadata)
+    if not request.raw and uses_inkling_mini_template(metadata):
+        if request.template is not None:
+            raise ValueError("Inkling 2 Mini /api/generate uses the model template; request template is unsupported")
+        # Native chat renders the original template and parses the Inkling
+        # blocks. The public route still serializes an Ollama generate reply.
+        return prepare_ollama_generate_chat(request, resolved=lease.resolved, metadata_info=metadata,
+                                           normalized_messages=_normalize_generate_messages(request))
     props = lease.worker.props or {}
     bos, eos = props.get("bos_token", ""), props.get("eos_token", "")
     if not isinstance(bos, str) or not isinstance(eos, str):
@@ -209,8 +220,8 @@ async def serve_native(manager, request, *, api, kind="chat"):
             if not isinstance(modalities, dict) or modalities.get('vision') is not True:
                 raise ValueError(NO_MULTIMODAL_SUPPORT)
         if kind == "completion" and normalized is not None:
-            prepared = prepare_ollama_generate_images(request, resolved=lease.resolved, metadata_info=metadata,
-                                                      normalized_messages=normalized)
+            prepared = prepare_ollama_generate_chat(request, resolved=lease.resolved, metadata_info=metadata,
+                                                   normalized_messages=normalized)
         elif kind == "completion":
             prepared = await _completion_request(request, lease, metadata)
         else:

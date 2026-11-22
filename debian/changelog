@@ -5,7 +5,7 @@ tllama (1.6.2-1) unstable; urgency=medium
   * Map the original Inkling 2 Mini thinking controls without losing effort
     zero in native preprocessing; add original-template and IPC regressions.
   * Document the .3 native recipe, physical GGUF/projector inputs and the
-    text-only generate limitation; preserve existing model and API defaults.
+    chat and generate paths for the original Inkling 2 Mini template.
 
  -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Sat, 21 Nov 2026 23:00:00 +0100
 

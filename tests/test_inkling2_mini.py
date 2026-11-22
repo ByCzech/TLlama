@@ -166,3 +166,71 @@ async def test_public_inkling_effort_crosses_owned_worker_boundary(public, monke
     assert requests[0]['reasoning_format'] == 'deepseek'
     assert 'Thinking effort level: ' + ('0<' if effort == 'none' else '0.2<') in rendered_native(requests[0])
     assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.fixture
+def mini_generate(public, monkeypatch):
+    manager, client, name, toml = public
+    factory = manager._native._factory
+    monkeypatch.setattr(manager._native, '_factory', lambda spec: factory(replace(spec, transport='tcp')))
+    toml.write_text(toml.read_text().replace('jinja="{{ bos_token }}{{ System }}|{{ Prompt }}"',
+                                             'jinja=' + json.dumps(TEMPLATE)))
+    monkeypatch.setattr(manager, '_get_model_metadata_sync', lambda _: dict(METADATA))
+    return manager, client, name, toml
+
+
+@pytest.mark.parametrize('stream,system,effort', [(False, None, 'none'), (True, '', 'low')])
+async def test_mini_text_generate_uses_native_chat_with_generate_reply(mini_generate, stream, system, effort):
+    manager, client, name, _ = mini_generate
+    schema = {'type': 'object', 'properties': {'answer': {'type': 'integer'}}}
+    response = await client.post('/api/generate', json={'model': name, 'prompt': 'answer',
+        'system': system, 'think': effort, 'stream': stream, 'format': schema,
+        'options': {'num_keep': 3, 'num_predict': 42, 'stop': ['CLIENT STOP']}})
+    assert response.status_code == 200, response.text
+    frames = [json.loads(line) for line in response.text.splitlines()]
+    assert ''.join(frame['response'] for frame in frames) == '{"answer":42}'
+    assert ''.join(frame.get('thinking', '') for frame in frames) == 'myšlenka'
+    assert all(frame['model'] == name and 'message' not in frame for frame in frames)
+    assert sum(frame['done'] for frame in frames) == 1
+    assert frames[-1]['done'] and frames[-1]['done_reason'] == 'stop' and frames[-1]['context'] == []
+    assert frames[-1]['prompt_eval_count'] == 6 and frames[-1]['eval_count'] == 10
+    calls = records(manager.test.roots[0], 'requests')
+    assert not any(call['path'] == '/completion' for call in calls)
+    [sent] = [call['body'] for call in calls if call['path'] == '/v1/chat/completions']
+    assert sent['messages'] == [{'role': 'system', 'content': 'SYSTEM' if system is None else system},
+                                {'role': 'user', 'content': 'answer'}]
+    assert 'reasoning_effort' not in sent and sent['chat_template_kwargs']['reasoning_effort'] == effort
+    level = '0' if effort == 'none' else '0.2'
+    assert f'Thinking effort level: {level}<' in rendered_native(sent)
+    assert sent['response_format'] == {'type': 'json_object', 'schema': schema}
+    assert sent['n_predict'] == 42 and sent['n_keep'] == 3 and sent['stop'] == ['CLIENT STOP']
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('extra,error', [
+    ({'template': '{{ Prompt }}'}, 'request template is unsupported'),
+    ({'prompt': 'x' * 2500, 'options': {'num_keep': 4}}, 'latest chat turn and system prompt'),
+])
+async def test_mini_generate_rejects_template_override_and_oversized_turn(mini_generate, extra, error):
+    manager, client, name, _ = mini_generate
+    response = await client.post('/api/generate', json={'model': name, 'prompt': 'hello',
+        'stream': True, **extra})
+    assert response.status_code == 400 and error in response.json()['error']
+    assert not any(call['path'] in {'/completion', '/v1/chat/completions'}
+                   for call in records(manager.test.roots[0], 'requests'))
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('raw', [False, True])
+async def test_mini_raw_and_custom_model_template_keep_completion(mini_generate, raw):
+    manager, client, name, toml = mini_generate
+    if not raw:
+        toml.write_text(toml.read_text().replace('jinja=' + json.dumps(TEMPLATE),
+                                                'jinja="{{ System }}|{{ Prompt }}"'))
+    response = await client.post('/api/generate', json={'model': name, 'prompt': 'hello',
+        'stream': False, 'raw': raw})
+    assert response.status_code == 200, response.text
+    calls = records(manager.test.roots[0], 'requests')
+    assert not any(call['path'] == '/v1/chat/completions' for call in calls)
+    [sent] = [call['body'] for call in calls if call['path'] == '/completion']
+    assert ''.join(chr(token - 10) for token in sent['prompt'][1:]) == ('hello' if raw else 'SYSTEM|hello')

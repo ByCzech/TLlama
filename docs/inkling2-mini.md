@@ -104,19 +104,32 @@ support is part of `.3`. For images use inline data in the existing chat image
 parts or Ollama `images`, and a known image with the matching projector. Check
 live vision capability and an answer that actually depends on the image.
 
-## Qualification boundary
+## Text generate
 
-Text-only `/api/generate` is **outside this initial Mini recipe**. It uses
-TLlama's local completion renderer rather than the native chat parser. The
-original Mini template contains training `generation` tags the local renderer
-does not support, and raw completion does not decode Inkling message blocks.
-Use the chat endpoints for Mini text. Generate with an image uses native chat,
-but still requires its own real-model check. Existing models keep their
-previous generate behavior; this release does not reroute completion globally.
+For `inkling2_loop` with the exact original template, ordinary text
+`/api/generate` submits the prompt as one user message to native chat. The
+response uses Ollama generate fields, including `response`, `thinking` when
+present, and a final `done` frame when streaming. `system` overrides the
+configured default, including when it is an empty string.
+
+```sh
+curl --fail-with-body -sS http://localhost:54800/api/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"inkling-mini","prompt":"What is 17 times 23?","think":false,"options":{"num_predict":128,"temperature":0},"stream":false}'
+```
+
+A request-level `template` returns HTTP 400 on this path. With
+`options.num_keep`, the existing native chat context check rejects an
+oversized system prompt plus user turn, preserving the complete turn.
+`raw`, FIM suffix requests, changed templates and other models keep their
+existing completion routing. Generate with images keeps its existing native
+chat path.
+
+## Qualification boundary
 
 Native CPU fixture/parser checks and application tests of payloads/IPC are
 recorded separately from actual model execution. The new binary build outcome
-and real Mini text/SSE/tools/image GPU results remain deployment checkpoints.
+and real Mini text/SSE/tools/image/generate GPU results remain deployment checkpoints.
 Start native qualification with cache off, no drafter and F16 KV as described
 in the native handoff; the public API has no `cache_prompt` switch. Do not add
 an ignored option to these curl requests or change global cache defaults.

@@ -53,6 +53,10 @@ def thinking_profile(metadata_info=None):
     return profile
 
 
+def uses_inkling_mini_template(metadata):
+    return metadata.get('arch') == 'inkling2_loop' and thinking_profile(metadata) is _INKLING_MINI
+
+
 def normalize_think(value):
     if value is None or type(value) is bool:
         return value

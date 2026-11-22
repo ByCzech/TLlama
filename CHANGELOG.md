@@ -14,9 +14,9 @@ are independent of the separately packaged `tllama-server` native runtime.
   strict protocol/Memory API checks and the global `.1-1` package floor.
 - Add the original Inkling 2 Mini template thinking profile and retain effort
   zero through native preprocessing. Preserve structured reasoning and tools.
-- Document pinned physical-layout IQ4_NL/projector input and existing chat/vision
-  paths. Mini text-only generate is outside this initial recipe because its
-  local renderer/parser does not support the original template/block protocol.
+- Document pinned physical-layout IQ4_NL/projector input and chat/vision paths.
+  Route ordinary text `/api/generate` for Mini's original template through the
+  native chat renderer/parser while preserving the public generate response.
 
 Native compilation and real Mini GPU qualification are separate checkpoints.
 See the [Inkling recipe](docs/inkling2-mini.md) and [installation notes](docs/distribution.md).

@@ -80,8 +80,8 @@ set and selected native fixes, and documents existing SDK/API limits. Earlier
 audited runtimes remain supported. See the [1.6.1 review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-161.md).
 
 Version 1.6.2 accepts native `b12359-924e776a15` and adds the original Inkling
-2 Mini thinking mapping and a pinned text/vision chat recipe. Mini text uses
-the chat endpoints; its text-only generate path remains outside this recipe.
+2 Mini thinking mapping and a pinned recipe for text/vision chat and ordinary
+text `/api/generate`.
 See the [Inkling recipe](docs/inkling2-mini.md).
 
 Upgrading from 1.4.1 through 1.6.2 needs no repository conversion or cache reset. Older
