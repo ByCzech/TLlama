@@ -69,8 +69,6 @@ original build identities and evidence.
 - [Previous native b12359.2 audit](docs/runtime-audit-100-backports.md).
 - [Original native 1.0.0 integration audit](docs/runtime-audit-100.md).
 - [Historical native 0.7.0 hardware/runtime audit](docs/runtime-audit-070.md).
-- [Runtime qualification procedures](docs/runtime-qualification-070.md).
-- [Decision qualification procedures](docs/decision-qualification-070.md).
 
 The runtime audit distinguishes accepted hardware/model recipes from source
 support and unresolved release items. A passing protocol comparison is not a

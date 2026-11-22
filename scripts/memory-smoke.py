@@ -2,7 +2,7 @@
 """Collect memory API/log evidence for one explicit 08c hardware profile.
 
 Uses physical GGUF paths and a private worker, independently of model TOML.
-See memory-smoke-08c.md and docs/runtime-qualification-070.md for profiles.
+See memory-smoke-08c.md for capture profiles and historical references.
 """
 
 import argparse

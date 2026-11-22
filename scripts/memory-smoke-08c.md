@@ -3,7 +3,7 @@
 Working test instructions; final user documentation remains deferred.
 
 For candidate 0.7.0 captures, start with
-[runtime-qualification-070.md](../docs/runtime-qualification-070.md). The original
+[runtime-qualification-070.md](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/runtime-qualification-070.md). The original
 0.6.0 commands below remain an explicit historical baseline. The added `full`
 profile requests all GPU layers with mmap and no projector. `--weight-storage`
 requires known payload/assignment evidence for a qualification run; defaults

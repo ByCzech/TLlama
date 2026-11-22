@@ -500,6 +500,6 @@ Debian client/daemon package.
 
 See the [release commit](https://github.com/ByCzech/TLlama/commit/2432a5dc6e2a71d8e738a51aef92fecf089252d5),
 [release review](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/release-review-100.md) and
-[runtime qualification](docs/runtime-qualification-070.md) for historical
+[runtime qualification](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/runtime-qualification-070.md) for historical
 scope and evidence. Persistent REPL history and additional platform installers
 remain future work.
