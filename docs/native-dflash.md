@@ -49,7 +49,7 @@ Optional Python metadata-read failure on an unsharded draft, or the normalized
 `unknown` architecture marker, leaves model validation to the native loader as
 it does for the target. It is not a compatibility success. A known different
 architecture still fails before startup, and an unverifiable named shard set
-cannot use this fallback. See [the metadata audit](draft-metadata-audit.md).
+cannot use this fallback. See [the metadata audit](https://github.com/ByCzech/TLlama/blob/59c607a0b313096b659791903fe44d61fca0ea75/docs/draft-metadata-audit.md).
 
 ## Captured native contract and initial defaults
 
