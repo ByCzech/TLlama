@@ -101,7 +101,7 @@ Build and versioning
 
 Build on Debian 13 with the required dependencies available in the configured
 APT repositories. Some upstream dependency floors need local backports;
-notably AnyIO >= 4.9 and GGUF >= 0.17.1. The build does not use pip or download
+notably AnyIO >= 4.9 and GGUF >= 0.19.0. The build does not use pip or download
 Python dependencies. A missing or too-old dependency must be packaged first.
 Hugging Face support is installed as a runtime dependency so pull works.
 

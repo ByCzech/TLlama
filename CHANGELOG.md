@@ -5,6 +5,11 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## Unreleased
+
+- Require `gguf` 0.19.0 or newer for reading newer GGUF tensor types, including
+  those used by the Inkling 2 Mini Mainline `UD-Q8_K_XL` weights.
+
 ## 1.6.2 — 2026-11-23
 
 ### Changed
