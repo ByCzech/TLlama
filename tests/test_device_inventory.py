@@ -283,24 +283,29 @@ def test_reviewed_discovery_remains_exact_and_rejects_table_drift(tmp_path, mode
     assert report['runtime_audited'] is True
     assert report['audited_runtime'] == AUDITED_RUNTIME
     assert report['runtime_fingerprint'] == 'b11850-0e9433bfd3'
-    assert report['audited_runtime_fingerprints'] == ['b11552-3144c167ef', 'b11850-0e9433bfd3', 'b12359-924e776a15', 'b12359-c0819bbbae', 'b12359-e148b6dbe6']
+    assert report['audited_runtime_fingerprints'] == ['b11552-3144c167ef', 'b11850-0e9433bfd3', 'b12359-2e8332459a', 'b12359-924e776a15', 'b12359-c0819bbbae', 'b12359-e148b6dbe6']
     assert report['expected_runtime'] == (expected or AUDITED_RUNTIME)
     assert report['private_directory_removed'] and not report['placement_ready']
     assert len(calls.read_text().splitlines()) == (2 if expected == 'b11850-0e9433bfd3' else 1)
 
 
+@pytest.mark.parametrize('commit', ['2e8332459a', '924e776a15'])
 @pytest.mark.parametrize('mode,ok', [('normal', True), ('drift', False)])
-def test_100_default_discovery_identity_still_requires_the_actual_table(tmp_path, mode, ok):
-    exe = stub(tmp_path / 'native', mode,
-               version=b'version: 1.0.0-dev (build 12359, commit 924e776a15)\nbuilt for Linux\n')
+def test_100_audited_discovery_identity_still_requires_the_actual_table(tmp_path, commit, mode, ok):
+    version = f'version: 1.0.0-dev (build 12359, commit {commit})\nbuilt for Linux\n'.encode()
+    exe = stub(tmp_path / 'native', mode, version=version)
     pci(tmp_path / 'pci')
-    run = subprocess.run([sys.executable, str(SCRIPT), '--executable', str(exe),
-                          '--pci-root', str(tmp_path / 'pci'), '--output', str(tmp_path / 'result')],
-        capture_output=True, text=True, timeout=8,
+    fingerprint = f'b12359-{commit}'
+    command = [sys.executable, str(SCRIPT), '--executable', str(exe),
+               '--pci-root', str(tmp_path / 'pci'), '--output', str(tmp_path / 'result')]
+    if fingerprint != AUDITED_RUNTIME:
+        command += ['--expected-fingerprint', fingerprint]
+    run = subprocess.run(command, capture_output=True, text=True, timeout=8,
         env={**os.environ, 'CAPTURE': str(tmp_path / 'calls'), 'PYTHONPATH': str(SCRIPT.parents[1] / 'src')})
     report = json.loads(run.stdout)
-    assert run.returncode == int(not ok), run.stderr
-    assert report['runtime_fingerprint'] == report['expected_runtime'] == AUDITED_RUNTIME
+    assert run.returncode == int(not ok), run.stdout
+    assert report['runtime_fingerprint'] == report['expected_runtime'] == fingerprint
+    assert report['audited_runtime'] == AUDITED_RUNTIME
     assert report['runtime_audited'] is True and report['protocol_ok'] is ok
     assert report['review_required'] is (not ok)
     assert report['models_loaded'] is report['listener_started'] is report['placement_ready'] is False

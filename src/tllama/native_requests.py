@@ -114,8 +114,8 @@ def _think_payload(think, metadata_info=None):
     effort = aliases.pop("reasoning_effort", None)
     profile = thinking_profile(metadata_info)
     if effort is not None and profile is not None and profile.native_template_effort:
-        # Native top-level "none" erases the template effort and only switches
-        # enable_thinking off. Inkling reads the effort, so retain it directly.
+        # The .3 runtime erases top-level "none" during native preprocessing.
+        # Passing the effort as a template kwarg also works on .4.
         aliases["reasoning_effort"] = effort
         effort = None
     body = {"chat_template_kwargs": aliases} if aliases else {}

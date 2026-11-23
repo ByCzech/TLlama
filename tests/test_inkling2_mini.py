@@ -33,7 +33,8 @@ class TrainingGeneration(Extension):
 
 
 def rendered_native(body):
-    # server-common.cpp, exact b12359-924e776a15: top-level none erases effort.
+    # Model .3 preprocessing here so the app stays compatible with that build.
+    # .4 preserves top-level none; both builds read the template kwargs.
     # Exercising this rule catches regressions that boolean-only tests miss.
     kwargs = dict(body.get('chat_template_kwargs', {}))
     if body.get('reasoning_effort') == 'none':

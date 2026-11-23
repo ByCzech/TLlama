@@ -1,4 +1,43 @@
-# Native b12359.3 compatibility — TLlama 1.6.2
+# Native Inkling 2 Mini compatibility — TLlama 1.6.2
+
+## b12359.4 follow-up
+
+Reviewed 23 November 2026 for native commit
+`2e8332459aa9b150418338f192bbffb645206ad6`, tree
+`4859dd179966a2725d8700bb7db7cbb7cddb6a63` and package set
+`1.0.0~dev+b12359.4-1`. Generation, embeddings, discovery and text Decision
+(Laya, Nimble, Clef) admit the exact fingerprint `b12359-2e8332459a`.
+Each audit retains its own earlier identities, including `b12359-924e776a15`.
+An arbitrary commit with build number 12359 still needs its own review.
+
+The six patches replay to the pinned tree. The native CLI, device enumeration
+format, server routes, text Decision implementation and Memory V1 serializer
+are unchanged. The placement visitor now enumerates Inkling's 24 physical
+weight layers while the runtime retains state for its 48 visits. Other fixes
+cover Vulkan SCALE, Inkling tokenization, chat effort, Inkling loop expert
+copies and CDNA3 NVFP4. The Mini adapter passes effort through template kwargs
+on both builds. On `.4` the native chat parser also accepts top-level `none`
+for the original template. The load-log audit set remains independent.
+
+On the maintainer's MI50, native Vulkan decode with Mainline `UD-Q8_K_XL`
+went from 10.03 to 14.91 tok/s for a 20-token input and from 9.45 to
+13.66 tok/s for a 16,384-token input. The long case went from 194 to 2 graph
+splits. Output token IDs matched in these A/B runs.
+
+In the short run's raw Memory V1 reports, placement and weight storage became
+`known` with 81 intervals totaling 22,855,473,152 bytes. Replaying those
+reports through TLlama yields `unknown` SIZE/PROCESSOR on `.3` and
+22,433,338,888 bytes with 100% GPU on `.4` under the existing summary policy.
+The independent allocation-locality report remains partial for the CPU mmap.
+See [native memory reporting](native-memory.md) for metric definitions.
+
+Application adapter and worker tests exercise strict admission, discovery
+format drift, Memory V1 identity checks, text Decision and the Inkling chat
+and generate paths. These tests use local worker stubs. Target-machine
+qualification of the installed TLlama daemon with the actual `.4` worker,
+including `--list-devices`, remains a deployment check.
+
+## b12359.3 initial support
 
 Reviewed 21 November 2026 against native commit
 `924e776a155f3a0e0f9cea8aded88ac69623ceb8`, tree
@@ -9,7 +48,7 @@ Its parent is the accepted `.2` commit
 The maintainer reports 1.6.1 tested and used on several machines. That is the
 application baseline; those results do not qualify new 1.6.2 code or `.3` binaries.
 
-## Source contract review
+### Source contract review
 
 Compared with the parent, these files are byte-identical:
 
@@ -51,7 +90,7 @@ and otherwise uses 0.9. Its qualified off mapping must retain `"none"` inside
 `chat_template_kwargs` without a top-level `"none"` that would erase it.
 See [thinking controls](thinking-controls.md) and the [recipe](inkling2-mini.md).
 
-## Exact admission and independent evidence
+### Exact admission and independent evidence
 
 | Contract | Default identity | Retained identities |
 | --- | --- | --- |
@@ -66,7 +105,7 @@ pins, narrower Decision identities, live modality checks and typed response
 validation remain enforced. Memory reports must match the observed worker
 identity and schema. An accepted build does not certify rounded-MiB log totals.
 
-## Validation boundary
+### Validation boundary
 
 Application tests cover new and retained strict identities, actual owned Python
 stub worker startup/cleanup over TCP, malformed live protocols, native Memory
