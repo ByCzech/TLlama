@@ -65,7 +65,7 @@ original build identities and evidence.
 
 ## Qualification and release records
 
-- [Current native Inkling b12359.3 audit](docs/runtime-audit-inkling2-mini.md).
+- [Native Inkling b12359.4 and b12359.3 audits](docs/runtime-audit-inkling2-mini.md).
 - [Previous native b12359.2 audit](docs/runtime-audit-100-backports.md).
 - [Original native 1.0.0 integration audit](docs/runtime-audit-100.md).
 - [Historical native 0.7.0 hardware/runtime audit](docs/runtime-audit-070.md).

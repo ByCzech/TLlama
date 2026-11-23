@@ -1,10 +1,11 @@
 # Inkling 2 Mini: initial TLlama recipe
 
 Use TLlama 1.6.2 with matching native core/backend packages
-**`1.0.0~dev+b12359.3-1`**, fingerprint **`b12359-924e776a15`**.
+**`1.0.0~dev+b12359.4-1`**, fingerprint **`b12359-2e8332459a`**. This is the
+recommended build for Vulkan speed and memory reporting on MI50. The initial
+`1.0.0~dev+b12359.3-1` build (`b12359-924e776a15`) also loads this recipe.
 Older reviewed runtimes remain supported for existing models, but cannot load
-Inkling through this recipe. Verify the installed executable, not just package
-filenames:
+Inkling through this recipe. Verify the installed executable:
 
 ```sh
 /usr/lib/tllama/server/tllama-server --version
@@ -127,9 +128,10 @@ chat path.
 
 ## Qualification boundary
 
-Native CPU fixture/parser checks and application tests of payloads/IPC are
-recorded separately from actual model execution. The new binary build outcome
-and real Mini text/SSE/tools/image/generate GPU results remain deployment checkpoints.
+The [runtime audit](runtime-audit-inkling2-mini.md) records native text
+generation and Memory V1 validation on MI50 with Mainline `UD-Q8_K_XL`.
+Check the installed TLlama daemon with the matching native packages, then
+check tools, images and other backends for the models you deploy.
 Start native qualification with cache off, no drafter and F16 KV as described
 in the native handoff; the public API has no `cache_prompt` switch. Do not add
 an ignored option to these curl requests or change global cache defaults.

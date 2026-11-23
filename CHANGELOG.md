@@ -5,21 +5,26 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
-## 1.6.2 — 2026-11-21
+## 1.6.2 — 2026-11-23
 
 ### Changed
 
-- Accept exact native `b12359-924e776a15`, recommended package set
-  `1.0.0~dev+b12359.3-1`, while retaining previous per-feature runtime audits,
-  strict protocol/Memory API checks and the global `.1-1` package floor.
+- Accept exact native `b12359-2e8332459a` and recommend package set
+  `1.0.0~dev+b12359.4-1` for Inkling 2 Mini. This native build improves Vulkan
+  performance and reports the physical weight layers used by `tllama ps`.
+  Retain `b12359-924e776a15`, earlier per-feature audits, strict
+  protocol/Memory API checks and the global `.1-1` package floor.
 - Add the original Inkling 2 Mini template thinking profile and retain effort
   zero through native preprocessing. Preserve structured reasoning and tools.
 - Document pinned physical-layout IQ4_NL/projector input and chat/vision paths.
   Route ordinary text `/api/generate` for Mini's original template through the
   native chat renderer/parser while preserving the public generate response.
+- Use `tllama pull --model-ext` for Hugging Face GGUF files with an explicit
+  alternate or empty suffix. The client reports the model's registered name.
 
-Native compilation and real Mini GPU qualification are separate checkpoints.
-See the [Inkling recipe](docs/inkling2-mini.md) and [installation notes](docs/distribution.md).
+See the [runtime audit](docs/runtime-audit-inkling2-mini.md) for MI50 results,
+the [Inkling recipe](docs/inkling2-mini.md) and the
+[installation notes](docs/distribution.md).
 
 ## 1.6.1 — 2026-11-19
 

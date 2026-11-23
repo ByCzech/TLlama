@@ -93,11 +93,11 @@ Its source and Apache-2.0 license are retained alongside it. The same hash was
 used in native `.3` parser qualification. Names map to 0, 0.1, 0.2, 0.7, 0.9,
 0.99 and 0.99; these are effort prompts, not a change in model loop count.
 
-For this exact template, chat passes effort in `chat_template_kwargs`. Native
-top-level `reasoning_effort="none"` erases that template argument and merely
-sets `enable_thinking=false`, which the original Mini template does not read.
-Retaining the nested `none` is essential to rendering effort zero. Omission
-still leaves its high default untouched. Unknown/edited templates retain
+For this exact template, chat passes effort in `chat_template_kwargs` so
+`none` renders effort zero on both reviewed builds. The `.3` runtime erases
+the template argument when it processes top-level `reasoning_effort="none"`.
+The `.4` runtime preserves that value for templates that advertise it.
+Omission leaves the Mini high default untouched. Unknown/edited templates retain
 existing passthrough behavior. Actual generated reasoning is never discarded.
 See [the recipe](inkling2-mini.md) for the text-only generate limitation; this
 profile does not add training-span tags to the local completion renderer.

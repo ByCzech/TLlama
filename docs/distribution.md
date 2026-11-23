@@ -13,14 +13,13 @@ supplies published Debian releases. See the [changelog](../CHANGELOG.md) for
 changes and upgrade notes. Application and native runtime versions are
 independent.
 
-The recommended native set is `1.0.0~dev+b12359.3-1`, using
-`b12359-924e776a15`, with Inkling 2 Mini support over the ROCm 10.2/backport base.
+The recommended native set is `1.0.0~dev+b12359.4-1`, using
+`b12359-2e8332459a`, with Vulkan performance and memory reporting fixes
+for Inkling 2 Mini.
 TLlama 1.6.2 retains Debian floor `1.0.0~dev+b12359.1-1` and older reviewed
-contracts. The [Inkling recipe](inkling2-mini.md) specifically requires `.3-1`.
-The [current audit](runtime-audit-inkling2-mini.md) separates accepted source
-contracts from the pending native rebuild/install and real Mini GPU checks.
-The maintainer's `.2` APU Vulkan/HIP results and 1.6.1 use on several machines
-remain baseline evidence; they do not automatically qualify `.3` binaries.
+contracts. The [Inkling recipe](inkling2-mini.md) requires `.3-1` or the
+reviewed `.4-1` set. The [current audit](runtime-audit-inkling2-mini.md)
+records the native MI50 measurements and application contract coverage.
 The native project has modular Debian packaging:
 
 | Package | Purpose |

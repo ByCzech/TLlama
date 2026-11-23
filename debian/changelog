@@ -1,13 +1,16 @@
 tllama (1.6.2-1) unstable; urgency=medium
 
-  * Accept audited native b12359-924e776a15 for the Inkling snapshot while
-    retaining previous per-feature identities and the existing runtime floor.
+  * Accept audited native b12359-2e8332459a for Inkling 2 Mini Vulkan speed
+    and memory reporting fixes. Retain b12359-924e776a15, previous
+    per-feature identities and the existing runtime floor.
   * Map the original Inkling 2 Mini thinking controls without losing effort
     zero in native preprocessing; add original-template and IPC regressions.
-  * Document the .3 native recipe, physical GGUF/projector inputs and the
+  * Document the .4 native recipe, physical GGUF/projector inputs and the
     chat and generate paths for the original Inkling 2 Mini template.
+  * Allow an explicit Hugging Face GGUF suffix in pull and show the
+    registered model name after a successful import.
 
- -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Sat, 21 Nov 2026 23:00:00 +0100
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Mon, 23 Nov 2026 12:09:59 +0100
 
 tllama (1.6.1-1) unstable; urgency=medium
 
