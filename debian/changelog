@@ -1,3 +1,11 @@
+tllama (1.6.4-1) unstable; urgency=medium
+
+  * Accept audited native b12774-6f45615ca8 from
+    tllama-server 1.1.0~dev+b12774.2-1.
+  * Document the default Inkling all-v3 Vulkan profile and its overrides.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Sat, 28 Nov 2026 00:38:07 +0100
+
 tllama (1.6.3-1) unstable; urgency=medium
 
   * Accept audited native b12774-c29915854a from the llama.cpp 1.1.0-based
