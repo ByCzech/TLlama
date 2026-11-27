@@ -283,19 +283,26 @@ def test_reviewed_discovery_remains_exact_and_rejects_table_drift(tmp_path, mode
     assert report['runtime_audited'] is True
     assert report['audited_runtime'] == AUDITED_RUNTIME
     assert report['runtime_fingerprint'] == 'b11850-0e9433bfd3'
-    assert report['audited_runtime_fingerprints'] == ['b11552-3144c167ef', 'b11850-0e9433bfd3', 'b12359-2e8332459a', 'b12359-924e776a15', 'b12359-c0819bbbae', 'b12359-e148b6dbe6']
+    assert report['audited_runtime_fingerprints'] == [
+        'b11552-3144c167ef', 'b11850-0e9433bfd3', 'b12359-2e8332459a', 'b12359-924e776a15',
+        'b12359-c0819bbbae', 'b12359-e148b6dbe6', 'b12774-c29915854a',
+    ]
     assert report['expected_runtime'] == (expected or AUDITED_RUNTIME)
     assert report['private_directory_removed'] and not report['placement_ready']
     assert len(calls.read_text().splitlines()) == (2 if expected == 'b11850-0e9433bfd3' else 1)
 
 
-@pytest.mark.parametrize('commit', ['2e8332459a', '924e776a15'])
+@pytest.mark.parametrize('version,build,commit', [
+    ('1.1.0-dev', 12774, 'c29915854a'),
+    ('1.0.0-dev', 12359, '2e8332459a'),
+    ('1.0.0-dev', 12359, '924e776a15'),
+])
 @pytest.mark.parametrize('mode,ok', [('normal', True), ('drift', False)])
-def test_100_audited_discovery_identity_still_requires_the_actual_table(tmp_path, commit, mode, ok):
-    version = f'version: 1.0.0-dev (build 12359, commit {commit})\nbuilt for Linux\n'.encode()
-    exe = stub(tmp_path / 'native', mode, version=version)
+def test_audited_discovery_identity_still_requires_the_actual_table(tmp_path, version, build, commit, mode, ok):
+    banner = f'version: {version} (build {build}, commit {commit})\nbuilt for Linux\n'.encode()
+    exe = stub(tmp_path / 'native', mode, version=banner)
     pci(tmp_path / 'pci')
-    fingerprint = f'b12359-{commit}'
+    fingerprint = f'b{build}-{commit}'
     command = [sys.executable, str(SCRIPT), '--executable', str(exe),
                '--pci-root', str(tmp_path / 'pci'), '--output', str(tmp_path / 'result')]
     if fingerprint != AUDITED_RUNTIME:
