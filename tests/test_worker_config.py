@@ -71,7 +71,9 @@ def test_paths_are_passed_as_single_arguments_without_a_shell():
 def test_worker_environments_are_independent_and_do_not_mutate_the_parent():
     inherited = {"PATH": "/bin", "LLAMA_ARG_CTX_SIZE": "broken", "LLAMA_ARG_NO_JINJA": "1",
                  "GGML_BACKEND_PATH": "/foreign/plugin", "MTMD_BACKEND_DEVICE": "ROCm0",
-                 "AIP_HTTP_PORT": "9999", "CUDA_VISIBLE_DEVICES": "7"}
+                 "AIP_HTTP_PORT": "9999", "CUDA_VISIBLE_DEVICES": "7",
+                 "GGML_VK_ENABLE_SHORT_CONV_FUSION": "0", "GGML_VK_SHORT_CONV_HISTORY": "off",
+                 "LLAMA_INKLING2_DECODE_VIEWS": "0"}
     original = dict(inherited)
     supplied = {"CUDA_VISIBLE_DEVICES": "2", "GGML_VK_VISIBLE_DEVICES": "0"}
     one = spec(environment=supplied)
@@ -79,6 +81,8 @@ def test_worker_environments_are_independent_and_do_not_mutate_the_parent():
     supplied["CUDA_VISIBLE_DEVICES"] = "99"
     assert one.child_environment(inherited) == {
         "PATH": "/bin", "CUDA_VISIBLE_DEVICES": "2", "GGML_VK_VISIBLE_DEVICES": "0",
+        "GGML_VK_ENABLE_SHORT_CONV_FUSION": "0", "GGML_VK_SHORT_CONV_HISTORY": "off",
+        "LLAMA_INKLING2_DECODE_VIEWS": "0",
     }
     assert two.child_environment(inherited)["CUDA_VISIBLE_DEVICES"] == "5"
     assert inherited == original

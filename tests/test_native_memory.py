@@ -131,7 +131,7 @@ def test_pending_log_and_unverified_runtime_are_explicit():
 
 def test_new_worker_admission_does_not_certify_load_log_coverage():
     from tllama.worker_config import RUNTIME_FINGERPRINT
-    assert RUNTIME_FINGERPRINT == 'b12774-c29915854a'
+    assert RUNTIME_FINGERPRINT == 'b12774-6f45615ca8'
     parser = NativeMemory()
     for line in VULKAN.splitlines() + [END]:
         parser.observe(line)
@@ -146,7 +146,7 @@ def test_new_worker_admission_does_not_certify_load_log_coverage():
 ])
 @pytest.mark.parametrize('fingerprint', [
     'b12359-c0819bbbae', 'b12359-e148b6dbe6', 'b12359-924e776a15',
-    'b12359-2e8332459a', 'b12774-c29915854a',
+    'b12359-2e8332459a', 'b12774-c29915854a', 'b12774-6f45615ca8',
 ])
 def test_additional_buffer_lines_never_leave_an_incomplete_log_total_known(line, fingerprint):
     # Native c0819bbbae adds these allocations. Only the exact V1 inventory

@@ -7,9 +7,9 @@ from collections.abc import Mapping
 
 DECISION_TYPES = frozenset({'laya', 'nimble', 'clef'})
 # Text Decision source audit is documented in docs/runtime-audit-110.md.
-DECISION_RUNTIME = 'b12774-c29915854a'
+DECISION_RUNTIME = 'b12774-6f45615ca8'
 SUPPORTED_DECISION_RUNTIME_FINGERPRINTS = frozenset({
-    DECISION_RUNTIME, 'b12359-2e8332459a', 'b12359-924e776a15',
+    DECISION_RUNTIME, 'b12774-c29915854a', 'b12359-2e8332459a', 'b12359-924e776a15',
     'b12359-e148b6dbe6', 'b12359-c0819bbbae', 'b11850-0e9433bfd3', 'b11552-3144c167ef',
 })
 MAX_QUESTIONS = 32

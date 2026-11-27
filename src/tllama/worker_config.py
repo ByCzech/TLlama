@@ -15,9 +15,9 @@ from tllama.backend_policy import DEFAULT_BACKEND_PRIORITY, backend_priority
 
 
 # Current native contract is documented in docs/runtime-audit-110.md.
-RUNTIME_FINGERPRINT = "b12774-c29915854a"
+RUNTIME_FINGERPRINT = "b12774-6f45615ca8"
 SUPPORTED_RUNTIME_FINGERPRINTS = frozenset({
-    RUNTIME_FINGERPRINT, "b12359-2e8332459a", "b12359-924e776a15",
+    RUNTIME_FINGERPRINT, "b12774-c29915854a", "b12359-2e8332459a", "b12359-924e776a15",
     "b12359-e148b6dbe6", "b12359-c0819bbbae", "b11850-0e9433bfd3",
     "b11552-ec2797836f", "b11552-d1570abd3d", "b11552-3144c167ef",
 })

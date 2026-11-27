@@ -285,7 +285,7 @@ def test_reviewed_discovery_remains_exact_and_rejects_table_drift(tmp_path, mode
     assert report['runtime_fingerprint'] == 'b11850-0e9433bfd3'
     assert report['audited_runtime_fingerprints'] == [
         'b11552-3144c167ef', 'b11850-0e9433bfd3', 'b12359-2e8332459a', 'b12359-924e776a15',
-        'b12359-c0819bbbae', 'b12359-e148b6dbe6', 'b12774-c29915854a',
+        'b12359-c0819bbbae', 'b12359-e148b6dbe6', 'b12774-6f45615ca8', 'b12774-c29915854a',
     ]
     assert report['expected_runtime'] == (expected or AUDITED_RUNTIME)
     assert report['private_directory_removed'] and not report['placement_ready']
@@ -293,6 +293,7 @@ def test_reviewed_discovery_remains_exact_and_rejects_table_drift(tmp_path, mode
 
 
 @pytest.mark.parametrize('version,build,commit', [
+    ('1.1.0-dev', 12774, '6f45615ca8'),
     ('1.1.0-dev', 12774, 'c29915854a'),
     ('1.0.0-dev', 12359, '2e8332459a'),
     ('1.0.0-dev', 12359, '924e776a15'),

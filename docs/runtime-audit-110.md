@@ -1,12 +1,34 @@
 # Native llama.cpp 1.1.0 compatibility
 
+## b12774.2 Inkling Vulkan defaults
+
+TLlama 1.6.4 recognizes `b12774-6f45615ca8` from
+`tllama-server 1.1.0~dev+b12774.2-1`. Replaying the six native patches
+on `c29915854ac4f13c7db13a4cb4246d3841ad2a66` yields commit
+`6f45615ca85b4966746b1e84eedaf9bee8170503` and tree
+`8b70f337dc1408b82286394f43ca1d87ceebb344`.
+
+The source changes cover Inkling graph construction, Vulkan backend and
+shaders, and their qualification tests. The worker CLI, device-list
+grammar, HTTP routes, Memory V1 implementation and text Decision contract
+match the `b12774.1` source. TLlama admits the new identity for generation,
+embeddings, discovery and text Decision and also accepts the earlier
+`b12774-c29915854a`. The preliminary `b12774-4840676ee7` identity was used for
+the opt-in qualification before the defaults change.
+
+Application tests cover exact admission for both releases, the Memory V1
+round trip over TCP, and propagation of the documented Vulkan overrides.
+See the [default profile and overrides](inkling2-mini.md#vulkan-profile-and-overrides).
+
+## b12774.1 initial support
+
 TLlama 1.6.3 recognizes fingerprint `b12774-c29915854a` from the
 `tllama-server` package set `1.1.0~dev+b12774.1-1`. The native source is
 commit `c29915854ac4f13c7db13a4cb4246d3841ad2a66` and tree
 `e288dcd395609b932fcf6ffa8ae2a4acf7a7d60c`, based on upstream 1.1.0
 (`171527522610996f5f0acf12334e185156ca8f44`).
 
-## Application contracts
+### Application contracts
 
 - Generation and embeddings use the managed worker's CLI, authenticated
   HTTP protocol and exact runtime identity. Native discovery checks that
@@ -24,7 +46,7 @@ commit `c29915854ac4f13c7db13a4cb4246d3841ad2a66` and tree
   per-feature lists. An upstream commit with build number 12774 requires
   its own audit. See the [earlier Inkling audit](runtime-audit-inkling2-mini.md).
 
-## Validation scope
+### Validation scope
 
 The application test suite covers strict and warning modes, explicit
 diagnostic pins, version and discovery output, the native Memory V1 round trip,
@@ -38,5 +60,5 @@ protocol tests.
 Hardware-specific Vulkan performance and quality depend on the GPU, model,
 context and selected fusions. Run the hardware smoke after installing the
 matching core and Vulkan packages. The
-[Inkling recipe](inkling2-mini.md#opt-in-vulkan-fusions-on-110) lists the
-opt-in profile for this exact runtime.
+[TLlama 1.6.3 Inkling recipe](https://github.com/ByCzech/TLlama/blob/v1.6.3/docs/inkling2-mini.md#opt-in-vulkan-fusions-on-110)
+lists the opt-in profile for this exact runtime.
