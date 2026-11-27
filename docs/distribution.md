@@ -7,16 +7,16 @@ source installation and [hardware](hardware.md) for selecting a backend.
 
 ## Debian packages
 
-TLlama 1.6.3 is prepared as Python wheel/source archives and separate Debian
-application/documentation packages (`1.6.3-1`). The maintainer's APT archive
+TLlama 1.6.4 is prepared as Python wheel/source archives and separate Debian
+application/documentation packages (`1.6.4-1`). The maintainer's APT archive
 supplies published Debian releases. See the [changelog](../CHANGELOG.md) for
 changes and upgrade notes. Application and native runtime versions are
 independent.
 
-The recommended native set is `1.1.0~dev+b12774.1-1`, using
-`b12774-c29915854a`. The [Inkling recipe](inkling2-mini.md) documents the
-optional native Vulkan fusions and earlier reviewed Inkling builds.
-TLlama 1.6.3 retains the native package floor `1.0.0~dev+b12359.1-1` and
+The recommended native set is `1.1.0~dev+b12774.2-1`, using
+`b12774-6f45615ca8`. The [Inkling recipe](inkling2-mini.md) documents the
+native Vulkan defaults, overrides and earlier reviewed Inkling builds.
+TLlama 1.6.4 retains the native package floor `1.0.0~dev+b12359.1-1` and
 requires `python3-gguf (>= 0.19.0)`. See the
 [current runtime audit](runtime-audit-110.md).
 The native project has modular Debian packaging:

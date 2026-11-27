@@ -89,7 +89,12 @@ Version 1.6.3 accepts the llama.cpp 1.1.0-based runtime `b12774-c29915854a`,
 documents the opt-in Vulkan profile for Inkling 2 Mini, and requires
 `gguf` 0.19.0 or newer. See the [runtime audit](docs/runtime-audit-110.md).
 
-Upgrading from 1.4.1 through 1.6.3 needs no repository conversion or cache reset. Older
+Version 1.6.4 accepts the `b12774-6f45615ca8` runtime with the default
+`all-v3` Vulkan profile for Inkling 2 Mini. The
+[Inkling recipe](docs/inkling2-mini.md#vulkan-profile-and-overrides) documents
+the native switches and the full fallback profile.
+
+Upgrading from 1.4.1 through 1.6.4 needs no repository conversion or cache reset. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)
 with all writers stopped. See the [changelog](CHANGELOG.md) for migration,
 coordination requirements and other release changes.

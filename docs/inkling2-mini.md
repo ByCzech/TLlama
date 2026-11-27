@@ -1,8 +1,9 @@
 # Inkling 2 Mini: TLlama recipe
 
-Use TLlama 1.6.3 with matching native core/backend packages
-**`1.1.0~dev+b12774.1-1`**, fingerprint **`b12774-c29915854a`**.
-The reviewed `1.0.0~dev+b12359.4-1` (`b12359-2e8332459a`) and
+Use TLlama 1.6.4 with matching native core/backend packages
+**`1.1.0~dev+b12774.2-1`**, fingerprint **`b12774-6f45615ca8`**.
+The reviewed `1.1.0~dev+b12774.1-1` (`b12774-c29915854a`),
+`1.0.0~dev+b12359.4-1` (`b12359-2e8332459a`) and
 `1.0.0~dev+b12359.3-1` (`b12359-924e776a15`) builds also load this recipe.
 Older reviewed runtimes remain supported for existing models, but cannot load
 Inkling through this recipe. Verify the installed executable:
@@ -12,25 +13,74 @@ Inkling through this recipe. Verify the installed executable:
 /usr/lib/tllama/server/tllama-server --list-devices
 ```
 
-## Opt-in Vulkan fusions on 1.1.0
+## Vulkan profile and overrides
 
-The `b12774-c29915854a` runtime exposes experimental Vulkan fusions. For the
-profile used by the native `v110-ab` qualification script on this build,
-apply the following `tllamad.service` systemd drop-in and restart the daemon.
-Workers inherit these variables from the service process.
+With `b12774-6f45615ca8` the Vulkan backend selects the `all-v3` profile by
+default where the graph and device support it. Inkling decode views and
+short-convolution history scheduling default to on for layers assigned to
+Vulkan, subject to their decode and state constraints. Configure the overrides
+in the environment before starting the daemon. Its workers inherit them.
+
+| Variable | Default | Disable |
+| --- | --- | --- |
+| `GGML_VK_ENABLE_RESIDUAL_GATE_FUSION` | `1` | `0` |
+| `GGML_VK_ENABLE_L2_CLIP_FUSION` | `1` | `0` |
+| `GGML_VK_ENABLE_SHORT_CONV_FUSION` | `1` | `0` |
+| `GGML_VK_SHORT_CONV_HISTORY` | `fused` | `off` |
+| `GGML_VK_ENABLE_SITU_FUSION` | `1` | `0` |
+| `GGML_VK_ENABLE_ROUTER_EPS_FUSION` | `1` | `0` |
+| `GGML_VK_ENABLE_REL_BIAS_FUSION` | `1` | `0` |
+| `GGML_VK_ENABLE_CONTROLLER_FUSION` | `1` | `0` |
+| `GGML_VK_ENABLE_NVFP4_ID_PACKED` | `1` | `0` |
+| `GGML_VK_ENABLE_INDEXED_BIAS` | `1` | `0` |
+| `GGML_VK_INKLING_DEPTH_MIX` | `v3` | `off` |
+| `GGML_VK_ENABLE_INKLING_CONTROLLER_DOWN` | `1` | `0` |
+| `LLAMA_INKLING2_DECODE_VIEWS` | `1` on Vulkan layers | `0` |
+
+Controller fusion uses `GGML_VK_CONTROLLER_LANES=32` by default. It also
+accepts `8` and `16`. Short-convolution history also accepts `ordered` and
+`split`, and depth mix accepts `single` for comparison. To use the earlier
+fusion profile, set only the four overrides for indexed bias, depth mix,
+controller down and decode views. With indexed bias off, relative-bias
+fusion can still match the fallback graph.
+
+To disable the full set of TLlama Inkling optimizations, including the older
+fusions, put the following in
+`/etc/systemd/system/tllamad.service.d/90-inkling-vulkan-off.conf`.
 
 ```ini
 [Service]
-Environment=GGML_VK_ENABLE_RESIDUAL_GATE_FUSION=1 GGML_VK_ENABLE_L2_CLIP_FUSION=1
-Environment=GGML_VK_ENABLE_SHORT_CONV_FUSION=1 GGML_VK_SHORT_CONV_HISTORY=fused
-Environment=GGML_VK_ENABLE_SITU_FUSION=1 GGML_VK_ENABLE_ROUTER_EPS_FUSION=1
-Environment=GGML_VK_ENABLE_REL_BIAS_FUSION=1 GGML_VK_ENABLE_CONTROLLER_FUSION=1
-Environment=GGML_VK_CONTROLLER_LANES=32 GGML_VK_ENABLE_NVFP4_ID_PACKED=1
+Environment=GGML_VK_ENABLE_RESIDUAL_GATE_FUSION=0 GGML_VK_ENABLE_L2_CLIP_FUSION=0
+Environment=GGML_VK_ENABLE_SHORT_CONV_FUSION=0 GGML_VK_SHORT_CONV_HISTORY=off
+Environment=GGML_VK_ENABLE_SITU_FUSION=0 GGML_VK_ENABLE_ROUTER_EPS_FUSION=0
+Environment=GGML_VK_ENABLE_REL_BIAS_FUSION=0 GGML_VK_ENABLE_CONTROLLER_FUSION=0
+Environment=GGML_VK_ENABLE_NVFP4_ID_PACKED=0 GGML_VK_ENABLE_INDEXED_BIAS=0
+Environment=GGML_VK_INKLING_DEPTH_MIX=off GGML_VK_ENABLE_INKLING_CONTROLLER_DOWN=0
+Environment=LLAMA_INKLING2_DECODE_VIEWS=0
 ```
 
-The switches apply to Vulkan workers started by that service. Use the same
-GGUF, context, KV types and sampling when comparing throughput and output
-with the stock profile.
+Reload systemd and restart the daemon so the next worker uses the overrides.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl restart tllamad.service
+```
+
+Set both short-convolution variables to disable its fused kernel and
+history scheduling. These switches leave the general upstream Vulkan
+backend available. For a direct native run, apply the same assignments to
+the process environment before starting the server.
+
+For native defaults, remove the off drop-in and any other overrides for
+these variables, then reload and restart. On the earlier `b12774.1` build,
+`GGML_VK_ENABLE_*` switches use presence checks. Remove their assignments
+from that build's environment to turn those fusions off, since even `=0`
+counts as present. See the
+[1.6.3 recipe](https://github.com/ByCzech/TLlama/blob/v1.6.3/docs/inkling2-mini.md#opt-in-vulkan-fusions-on-110)
+for its opt-in profile.
+
+For A/B comparisons use the same native fingerprint, model, context, KV
+types and sampling.
 
 ## Weights and definition
 

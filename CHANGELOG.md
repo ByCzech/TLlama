@@ -5,6 +5,15 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 1.6.4 — 2026-11-28
+
+- Accept `b12774-6f45615ca8` from `tllama-server 1.1.0~dev+b12774.2-1`
+  with the default `all-v3` Vulkan profile for Inkling 2 Mini. Continue
+  accepting the earlier `b12774-c29915854a` runtime.
+- Document per-feature Vulkan overrides, the earlier fusion profile and a
+  systemd drop-in that disables the full TLlama optimization set for Inkling.
+  See the [Inkling recipe](docs/inkling2-mini.md#vulkan-profile-and-overrides).
+
 ## 1.6.3 — 2026-11-27
 
 - Accept `b12774-c29915854a`, the native `tllama-server` build based on
