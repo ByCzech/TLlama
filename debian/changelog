@@ -1,3 +1,12 @@
+tllama (1.6.3-1) unstable; urgency=medium
+
+  * Accept audited native b12774-c29915854a from the llama.cpp 1.1.0-based
+    tllama-server 1.1.0~dev+b12774.1-1 package set.
+  * Document the opt-in Vulkan fusion profile for Inkling 2 Mini.
+  * Require python3-gguf >= 0.19.0 for newer GGUF tensor types.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Fri, 27 Nov 2026 08:13:05 +0100
+
 tllama (1.6.2-1) unstable; urgency=medium
 
   * Accept audited native b12359-2e8332459a for Inkling 2 Mini Vulkan speed

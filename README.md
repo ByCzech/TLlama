@@ -85,7 +85,11 @@ mapping and the pinned recipe cover text/vision chat and ordinary text
 `/api/generate`. The earlier `.3` runtime also remains compatible.
 See the [Inkling recipe](docs/inkling2-mini.md).
 
-Upgrading from 1.4.1 through 1.6.2 needs no repository conversion or cache reset. Older
+Version 1.6.3 accepts the llama.cpp 1.1.0-based runtime `b12774-c29915854a`,
+documents the opt-in Vulkan profile for Inkling 2 Mini, and requires
+`gguf` 0.19.0 or newer. See the [runtime audit](docs/runtime-audit-110.md).
+
+Upgrading from 1.4.1 through 1.6.3 needs no repository conversion or cache reset. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)
 with all writers stopped. See the [changelog](CHANGELOG.md) for migration,
 coordination requirements and other release changes.

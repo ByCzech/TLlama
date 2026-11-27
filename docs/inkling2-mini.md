@@ -1,9 +1,9 @@
-# Inkling 2 Mini: initial TLlama recipe
+# Inkling 2 Mini: TLlama recipe
 
-Use TLlama 1.6.2 with matching native core/backend packages
-**`1.0.0~dev+b12359.4-1`**, fingerprint **`b12359-2e8332459a`**. This is the
-recommended build for Vulkan speed and memory reporting on MI50. The initial
-`1.0.0~dev+b12359.3-1` build (`b12359-924e776a15`) also loads this recipe.
+Use TLlama 1.6.3 with matching native core/backend packages
+**`1.1.0~dev+b12774.1-1`**, fingerprint **`b12774-c29915854a`**.
+The reviewed `1.0.0~dev+b12359.4-1` (`b12359-2e8332459a`) and
+`1.0.0~dev+b12359.3-1` (`b12359-924e776a15`) builds also load this recipe.
 Older reviewed runtimes remain supported for existing models, but cannot load
 Inkling through this recipe. Verify the installed executable:
 
@@ -11,6 +11,26 @@ Inkling through this recipe. Verify the installed executable:
 /usr/lib/tllama/server/tllama-server --version
 /usr/lib/tllama/server/tllama-server --list-devices
 ```
+
+## Opt-in Vulkan fusions on 1.1.0
+
+The `b12774-c29915854a` runtime exposes experimental Vulkan fusions. For the
+profile used by the native `v110-ab` qualification script on this build,
+apply the following `tllamad.service` systemd drop-in and restart the daemon.
+Workers inherit these variables from the service process.
+
+```ini
+[Service]
+Environment=GGML_VK_ENABLE_RESIDUAL_GATE_FUSION=1 GGML_VK_ENABLE_L2_CLIP_FUSION=1
+Environment=GGML_VK_ENABLE_SHORT_CONV_FUSION=1 GGML_VK_SHORT_CONV_HISTORY=fused
+Environment=GGML_VK_ENABLE_SITU_FUSION=1 GGML_VK_ENABLE_ROUTER_EPS_FUSION=1
+Environment=GGML_VK_ENABLE_REL_BIAS_FUSION=1 GGML_VK_ENABLE_CONTROLLER_FUSION=1
+Environment=GGML_VK_CONTROLLER_LANES=32 GGML_VK_ENABLE_NVFP4_ID_PACKED=1
+```
+
+The switches apply to Vulkan workers started by that service. Use the same
+GGUF, context, KV types and sampling when comparing throughput and output
+with the stock profile.
 
 ## Weights and definition
 
@@ -128,8 +148,9 @@ chat path.
 
 ## Qualification boundary
 
-The [runtime audit](runtime-audit-inkling2-mini.md) records native text
-generation and Memory V1 validation on MI50 with Mainline `UD-Q8_K_XL`.
+The [1.1.0 audit](runtime-audit-110.md) covers the current application
+contracts. The [b12359 audit](runtime-audit-inkling2-mini.md) records earlier
+MI50 native generation and Memory V1 results with Mainline `UD-Q8_K_XL`.
 Check the installed TLlama daemon with the matching native packages, then
 check tools, images and other backends for the models you deploy.
 Start native qualification with cache off, no drafter and F16 KV as described

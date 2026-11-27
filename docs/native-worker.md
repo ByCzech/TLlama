@@ -64,11 +64,11 @@ This does not isolate SDK plugins. Installed plugin loading and system
 alternatives retain their current packaging behavior; do not switch alternatives
 per request or interpret `GGML_BACKEND_PATH` as an SDK selection override.
 
-The default native fingerprint is `b12359-2e8332459a`. Additional audited builds
+The default native fingerprint is `b12774-c29915854a`. Additional audited builds
 are listed in `worker_config.SUPPORTED_RUNTIME_FINGERPRINTS`. New builds require
 confirming protocol/CLI compatibility under the configured version policy.
 Current feature and hardware audit boundaries are in
-[runtime-audit-inkling2-mini.md](runtime-audit-inkling2-mini.md); Decision has its own audit set.
+[runtime-audit-110.md](runtime-audit-110.md). Decision has its own audit set.
 An executable alone is not proof of usable kernels on every discovered device.
 
 ## Lifecycle and transport

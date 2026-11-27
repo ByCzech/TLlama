@@ -5,8 +5,13 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
-## Unreleased
+## 1.6.3 — 2026-11-27
 
+- Accept `b12774-c29915854a`, the native `tllama-server` build based on
+  llama.cpp 1.1.0. See the [runtime audit](docs/runtime-audit-110.md) for
+  exact admission and the reviewed worker protocols.
+- Document the [opt-in Vulkan fusions](docs/inkling2-mini.md#opt-in-vulkan-fusions-on-110)
+  for Inkling 2 Mini, including fused short-convolution history.
 - Require `gguf` 0.19.0 or newer for reading newer GGUF tensor types, including
   those used by the Inkling 2 Mini Mainline `UD-Q8_K_XL` weights.
 
