@@ -3,6 +3,17 @@
 from functools import lru_cache
 
 from jinja2 import Environment, TemplateError, meta
+from jinja2.ext import Extension
+
+
+class _GenerationBlock(Extension):
+    """Parse the Transformers generation annotation without adding a scope."""
+
+    tags = {"generation"}
+
+    def parse(self, parser):
+        next(parser.stream)
+        return parser.parse_statements(["name:endgeneration"], drop_needle=True)
 
 
 def template_accepts_tools(template: object) -> bool:
@@ -20,7 +31,7 @@ def template_accepts_tools(template: object) -> bool:
 @lru_cache(maxsize=32)
 def _accepts_tools(template: str) -> bool:
     try:
-        environment = Environment(extensions=["jinja2.ext.loopcontrols"])
+        environment = Environment(extensions=["jinja2.ext.loopcontrols", _GenerationBlock])
         tree = environment.parse(template)
         return "tools" in meta.find_undeclared_variables(tree)
     except (TemplateError, RecursionError):

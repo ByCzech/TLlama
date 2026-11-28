@@ -1,6 +1,7 @@
 """Offline Tools advertisement follows templates, never model names or loads."""
 
 import json
+from pathlib import Path
 
 import gguf
 import httpx
@@ -24,6 +25,9 @@ PLAIN = '{% for message in messages %}{{ message.content }}{% endfor %}'
     ('{% set available = tools %}{{ available }}', True),
     ('{{ raise_exception("must never execute") }}{{ tools }}', True),
     ('{% for tool in tools %}{% if loop.index > 2 %}{% break %}{% endif %}{{ tool }}{% endfor %}', True),
+    ('{%- generation -%}{{ tools }}{%- endgeneration -%}', True),
+    ('{% generation %}{% set tools = [] %}{% endgeneration %}{{ tools }}', False),
+    ('{% generation %}{{ tools }}', False),
     (PLAIN, False),
     ('{# {{ tools }} #}{{ messages }}', False),
     ('{{ "tools" }}', False),
@@ -51,8 +55,8 @@ async def offline(native_manager, monkeypatch):
     name, toml = manager.test.define('Qwen-tools-instruct')
     weights = manager.local_models_dir / f'{name}.gguf'
 
-    def write(default=None, tool_use=None):
-        writer = gguf.GGUFWriter(path=str(weights), arch='qwen3')
+    def write(default=None, tool_use=None, *, arch='qwen3'):
+        writer = gguf.GGUFWriter(path=str(weights), arch=arch)
         for key, value in [('tokenizer.chat_template', default),
                            ('tokenizer.chat_template.tool_use', tool_use)]:
             if value is not None:
@@ -92,6 +96,15 @@ async def test_show_uses_native_template_precedence_without_worker(offline, defa
     assert response.status_code == 200, response.text
     assert ('tools' in response.json()['capabilities']) is expected
     assert 'completion' in response.json()['capabilities']
+
+
+async def test_show_advertises_tools_for_original_inkling_template(offline):
+    _, client, name, _, write = offline
+    template = Path(__file__).with_name('fixtures') / 'inkling2-mini' / 'chat_template.jinja'
+    write(template.read_text(encoding='utf-8'), arch='inkling2_loop')
+    response = await client.post('/api/show', json={'model': name})
+    assert response.status_code == 200, response.text
+    assert 'tools' in response.json()['capabilities']
 
 
 async def test_definition_edits_apply_over_cached_named_template(offline, monkeypatch):
