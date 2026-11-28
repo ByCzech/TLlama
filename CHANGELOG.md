@@ -5,6 +5,12 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 1.6.5 — 2026-11-28
+
+- Report `tools` in `/api/show` when the effective chat template declares a
+  tools input and uses `{% generation %}` blocks. This restores tool discovery
+  for Inkling 2 Mini and other compatible templates without loading the model.
+
 ## 1.6.4 — 2026-11-28
 
 - Accept `b12774-6f45615ca8` from `tllama-server 1.1.0~dev+b12774.2-1`
