@@ -1,6 +1,6 @@
 # Inkling 2 Mini: TLlama recipe
 
-Use TLlama 1.6.4 with matching native core/backend packages
+Use TLlama 1.6.5 with matching native core/backend packages
 **`1.1.0~dev+b12774.2-1`**, fingerprint **`b12774-6f45615ca8`**.
 The reviewed `1.1.0~dev+b12774.1-1` (`b12774-c29915854a`),
 `1.0.0~dev+b12359.4-1` (`b12359-2e8332459a`) and
@@ -141,6 +141,9 @@ example's all-layer placement for that device. GPU/backend qualification and
 quantized KV validation remain separate from source support.
 
 ## Text, stream, reasoning and tools
+
+TLlama 1.6.5 advertises `tools` in `/api/show` for the original Inkling
+template. Clients can discover this capability before loading the model.
 
 The initial Mini recipe uses `/api/chat` and `/v1/chat/completions`, whose
 structured native path selects the specialized Inkling parser. For example:
