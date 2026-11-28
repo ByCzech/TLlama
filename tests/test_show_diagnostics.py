@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import gguf
@@ -67,6 +68,32 @@ def test_boolean_thinking_preserves_json_boolean_types(client, show_repo, metada
     assert shown(client)['thinking'] == {'values': [False, True], 'default': True}
 
 
+@pytest.mark.parametrize('with_projector', [False, True], ids=['text', 'projector'])
+def test_show_advertises_thinking_for_original_inkling_template(client, show_repo, with_projector):
+    manager, define = show_repo
+    template = Path(__file__).with_name('fixtures') / 'inkling2-mini' / 'chat_template.jinja'
+    extra = ''
+    if with_projector:
+        projector = gguf.GGUFWriter(str(manager.local_models_dir / 'projector.gguf'), 'clip')
+        projector.add_bool('clip.has_vision_encoder', True)
+        projector.write_header_to_file()
+        projector.write_kv_data_to_file()
+        projector.close()
+        extra = '\n[mmproj]\nmodel="Local/projector.gguf"\n'
+
+    define(metadata={'arch': 'inkling2_loop', 'template': template.read_text(encoding='utf-8')},
+           extra=extra)
+    data = shown(client)
+    assert data['thinking'] == {
+        'values': [False, 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+        'default': 'high',
+    }
+    assert 'tools' in data['capabilities']
+    assert ('vision' in data['capabilities']) is with_projector
+    assert 'thinking' in data['capabilities']
+    assert not manager.native_snapshot()
+
+
 def test_identical_toml_text_is_still_a_toml_source(client, show_repo):
     _, define = show_repo
     define(override=GPT['template'])
@@ -98,6 +125,7 @@ def test_custom_override_is_not_given_inherited_thinking_levels(client, show_rep
     define(override='{{ messages }}')
     data = shown(client)
     assert data['template_source'] == 'tllama_toml' and 'thinking' not in data
+    assert 'thinking' not in data['capabilities']
 
 
 @pytest.mark.parametrize('tool', [QWEN['template'], '{{ messages }}'])
