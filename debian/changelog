@@ -1,3 +1,10 @@
+tllama (1.6.5-1) unstable; urgency=medium
+
+  * Fix offline tools capability detection for chat templates with
+    generation blocks, including the original Inkling 2 Mini template.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Sat, 28 Nov 2026 01:45:09 +0100
+
 tllama (1.6.4-1) unstable; urgency=medium
 
   * Accept audited native b12774-6f45615ca8 from

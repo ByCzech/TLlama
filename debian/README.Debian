@@ -101,8 +101,8 @@ Build and versioning
 
 Maintain Debian release commits on packaging/debian. Merge the application
 release tag into that branch before preparing Debian packaging for a new
-version. The application tag v1.6.4 identifies the upstream source. The
-packaging tag debian/1.6.4-1 identifies the Debian build tree.
+version. The application tag v1.6.5 identifies the upstream source. The
+packaging tag debian/1.6.5-1 identifies the Debian build tree.
 
 Build on Debian 13 with the required dependencies available in the configured
 APT repositories. Some upstream dependency floors need local backports;
@@ -114,10 +114,10 @@ Hugging Face support is installed as a runtime dependency so pull works.
   debuild -us -uc -b
 
 For a source build, check out the Debian release commit and generate the
-upstream archive from its matching application tag. For 1.6.4-1:
+upstream archive from its matching application tag. For 1.6.5-1:
 
-  git archive --format=tar --prefix=tllama-1.6.4/ v1.6.4 -- . ':(exclude)debian' |
-    gzip -n > ../tllama_1.6.4.orig.tar.gz
+  git archive --format=tar --prefix=tllama-1.6.5/ v1.6.5 -- . ':(exclude)debian' |
+    gzip -n > ../tllama_1.6.5.orig.tar.gz
   debuild -us -uc
 
 The package uses source format 3.0 (quilt). debian/changelog owns the Debian
