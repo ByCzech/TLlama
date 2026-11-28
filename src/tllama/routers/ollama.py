@@ -13,6 +13,7 @@ from tllama.helpers.runner import RUNNER, validate_runner
 from tllama.helpers.common import format_ollama_parameters
 from tllama.helpers.reasoning_split import detect_reasoning_format
 from tllama.helpers.show_diagnostics import chat_diagnostics
+from tllama.helpers.thinking import thinking_profile
 from tllama.helpers.tool_capability import template_accepts_tools
 from tllama.native_routes import serve_native
 from tllama.native_reporting import ollama_processes
@@ -137,17 +138,15 @@ async def show_model_info(request: ShowRequest):
     # clients built against it (any bot using the ollama Python client, for
     # instance) act on it directly -- an absent or empty list reads as "this
     # model can't do any of that", including things TLlama actually
-    # supports. "completion" holds for generation mode; "thinking" only when
-    # the model's own template is one detect_reasoning_format recognizes as
-    # having a thinking format, so a plain non-reasoning model is not
-    # claimed to think just because it exists.
+    # supports. "completion" holds for generation mode. "thinking" follows a
+    # qualified template profile or a recognized reasoning output format.
     #
     # Offline vision is a configured capability, not a model-load probe.
     # Actual inference checks the admitted worker's modalities separately.
     capabilities = ["completion"]
     if template_accepts_tools(metadata_info.get("tool_template", metadata_info.get("template"))):
         capabilities.append("tools")
-    if detect_reasoning_format(metadata_info) != "none":
+    if thinking_profile(metadata_info) is not None or detect_reasoning_format(metadata_info) != "none":
         capabilities.append("thinking")
     if metadata_info.get('vision_configured', metadata_info.get('has_projector')) is True:
         capabilities.append('vision')
