@@ -97,7 +97,10 @@ the native switches and the full fallback profile.
 Version 1.6.5 fixes `/api/show` tool discovery for Inkling 2 Mini and other
 compatible templates with `{% generation %}` blocks.
 
-Upgrading from 1.4.1 through 1.6.5 needs no repository conversion or cache reset. Older
+Version 1.6.6 adds the `thinking` capability to `/api/show` for qualified
+templates such as Inkling 2 Mini, including configurations with a projector.
+
+Upgrading from 1.4.1 through 1.6.6 needs no repository conversion or cache reset. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)
 with all writers stopped. See the [changelog](CHANGELOG.md) for migration,
 coordination requirements and other release changes.

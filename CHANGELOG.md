@@ -5,6 +5,12 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 1.6.6 — 2026-11-28
+
+- Advertise `thinking` in `/api/show` for models with a qualified thinking
+  profile, including Inkling 2 Mini with or without a projector. Clients
+  can use the model's existing thinking controls when sending chat requests.
+
 ## 1.6.5 — 2026-11-28
 
 - Report `tools` in `/api/show` when the effective chat template declares a
