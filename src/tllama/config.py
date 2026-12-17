@@ -224,6 +224,7 @@ class BackendConfig:
     v_cache_type: str | None = None
     ignore_unsupported_runner: bool = False
     runtime_executable: Path = DEFAULT_EXECUTABLE
+    runtime_args: tuple[str, ...] = ()
     inherit_llama_args: bool = False
     runtime_version_policy: str = "warn"
     backend_priority: tuple[str, ...] = DEFAULT_BACKEND_PRIORITY
