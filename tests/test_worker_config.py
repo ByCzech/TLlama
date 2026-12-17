@@ -35,6 +35,20 @@ def test_invalid_tensor_diagnostic_limit_is_rejected(limit):
         spec(memory_tensor_diagnostics=limit)
 
 
+def test_worker_can_inherit_llama_args_without_setting_them_on_device_discovery(tmp_path):
+    from tllama.daemon_config import load_daemon_config
+    from tllama.native_config import resolve_worker_config
+
+    config = tmp_path / "server.toml"
+    config.write_text("[engine]\ninherit_llama_args = true\n")
+    daemon = load_daemon_config(config_path=config, environ={}, discover=False)
+    launch = resolve_worker_config(daemon.backend, Path("/models/m.gguf"), None).launch
+    inherited = {"LLAMA_ARG_THINK_BUDGET": "256", "LLAMA_API_KEY": "private", "PATH": "/bin"}
+    assert launch.child_environment(inherited) == {"LLAMA_ARG_THINK_BUDGET": "256", "PATH": "/bin"}
+    assert launch.child_environment(inherited, discovery=True) == {"PATH": "/bin"}
+    assert spec().child_environment(inherited) == {"PATH": "/bin"}
+
+
 def test_cpu_disables_all_offload_including_the_projector():
     args = options(spec(mmproj=Path("/models/mmproj.gguf")))
     assert args[args.index("--device") + 1] == "none"
