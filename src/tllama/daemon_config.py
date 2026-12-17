@@ -39,6 +39,7 @@ SETTINGS = {
     'lifecycle.janitor_interval': ('float', 10.0, 'TLLAMA_JANITOR_INTERVAL', 'janitor_interval_seconds'),
     'cache.metadata_ttl': ('float', 300.0, 'TLLAMA_METADATA_CACHE_TTL', 'metadata_cache_ttl_seconds'),
     'engine.executable': ('str', str(DEFAULT_EXECUTABLE), 'TLLAMA_RUNTIME_EXECUTABLE', 'runtime_executable'),
+    'engine.inherit_llama_args': ('bool', False, None, 'inherit_llama_args'),
     'engine.version_policy': ('str', 'warn', 'TLLAMA_RUNTIME_VERSION_POLICY', 'runtime_version_policy'),
     'engine.backend_priority': ('names', list(DEFAULT_BACKEND_PRIORITY), 'TLLAMA_BACKEND_PRIORITY', 'backend_priority'),
     'engine.ignore_unsupported_runner': ('bool', False, 'TLLAMA_IGNORE_UNSUPPORTED_RUNNER', 'ignore_unsupported_runner'),
@@ -49,7 +50,7 @@ SETTINGS = {
     'runtime.type_k': ('str', None, 'TLLAMA_K_CACHE_TYPE', 'k_cache_type'),
     'runtime.type_v': ('str', None, 'TLLAMA_V_CACHE_TYPE', 'v_cache_type'),
 }
-ENV_KEYS = {spec[2]: key for key, spec in SETTINGS.items()}
+ENV_KEYS = {spec[2]: key for key, spec in SETTINGS.items() if spec[2] is not None}
 _BRIDGE = '_TLLAMA_DAEMON_OPTIONS'
 _ACTIVE = ContextVar('tllama_daemon_config', default=None)
 

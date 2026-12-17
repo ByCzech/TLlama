@@ -11,6 +11,7 @@ models_dir = "/var/lib/tllama/models"
 [engine]
 executable = "/usr/lib/tllama/server/tllama-server"
 version_policy = "warn"
+# inherit_llama_args = false
 backend_priority = ["CUDA", "ROCm", "SYCL", "Vulkan"]
 
 [lifecycle]

@@ -189,6 +189,7 @@ and sampling settings remain omitted, so native/model defaults keep applying.
 | `server.origins` | `--origins` | `TLLAMA_ORIGINS` | no additions |
 | `storage.models_dir` | `--models-dir` | `TLLAMA_MODELS` | `/var/lib/tllama/models` |
 | `engine.executable` | `--runtime-path` | `TLLAMA_RUNTIME_EXECUTABLE` | `/usr/lib/tllama/server/tllama-server` |
+| `engine.inherit_llama_args` | — | — | `false` |
 | `engine.version_policy` | `--runtime-version-policy` | `TLLAMA_RUNTIME_VERSION_POLICY` | `warn` |
 | `engine.backend_priority` | `--backend-priority` | `TLLAMA_BACKEND_PRIORITY` | `CUDA,ROCm,SYCL,Vulkan` |
 | `engine.ignore_unsupported_runner` | `--ignore-unsupported-runner` / negative form | `TLLAMA_IGNORE_UNSUPPORTED_RUNNER` | `false` |

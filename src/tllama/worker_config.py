@@ -25,8 +25,9 @@ DEFAULT_EXECUTABLE = Path("/usr/lib/tllama/server/tllama-server")
 _OWNED_ENV = {"GGML_BACKEND_PATH", "MTMD_BACKEND_DEVICE", "LLAMA_API_KEY"}
 
 
-def _owned_environment(name: str) -> bool:
-    return name.startswith(("LLAMA_ARG_", "AIP_")) or name in _OWNED_ENV
+def _owned_environment(name: str, *, inherit_llama_args: bool = False) -> bool:
+    return (name.startswith("AIP_") or name in _OWNED_ENV
+            or not inherit_llama_args and name.startswith("LLAMA_ARG_"))
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class WorkerLaunchSpec:
     template: str | None = None
     runtime_fingerprint: str = RUNTIME_FINGERPRINT
     version_policy: str = "warn"
+    inherit_llama_args: bool = False
     memory_source: str = "auto"
     memory_compare: bool = False
     memory_tensor_diagnostics: int = 0
@@ -87,6 +89,8 @@ class WorkerLaunchSpec:
         return SUPPORTED_RUNTIME_FINGERPRINTS
 
     def __post_init__(self):
+        if type(self.inherit_llama_args) is not bool:
+            raise ValueError("inherit_llama_args must be a boolean")
         descriptors = tuple(self.resource_fds)
         if any(type(value) is not int or value < 0 for value in descriptors):
             raise ValueError('resource_fds must contain nonnegative file descriptors')
@@ -208,9 +212,11 @@ class WorkerLaunchSpec:
     def mode(self) -> str:
         return "decision" if self.decision_type is not None else "embedding" if self.embedding else "generation"
 
-    def child_environment(self, inherited: Mapping[str, str]) -> dict[str, str]:
-        """Copy the environment, removing unrelated native server configuration."""
-        env = {name: value for name, value in inherited.items() if not _owned_environment(name)}
+    def child_environment(self, inherited: Mapping[str, str], *, discovery: bool = False) -> dict[str, str]:
+        """Copy the daemon environment with the worker or discovery policy."""
+        inherit = self.inherit_llama_args and not discovery
+        env = {name: value for name, value in inherited.items()
+               if not _owned_environment(name, inherit_llama_args=inherit)}
         env.update(self.environment)
         return env
 

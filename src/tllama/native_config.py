@@ -182,6 +182,7 @@ def resolve_worker_config(
             draft=active_draft(runtime.get("spec_type"), draft, draft_metadata),
             backend_priority=config.backend_priority,
             version_policy=config.runtime_version_policy,
+            inherit_llama_args=config.inherit_llama_args,
             memory_source=config.memory_source, memory_compare=config.memory_compare,
             n_ctx=int(runtime["n_ctx"]), fit=fit,
             n_gpu_layers=None if runtime["n_gpu_layers"] is None else int(runtime["n_gpu_layers"]),

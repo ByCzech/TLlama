@@ -109,7 +109,7 @@ async def discover_devices(spec):
     with tempfile.TemporaryDirectory(prefix='tllama-device-probe-') as private:
         spawn = asyncio.create_task(asyncio.create_subprocess_exec(
             str(spec.executable), '--list-devices', cwd=private,
-            env=spec.child_environment(os.environ), stdin=asyncio.subprocess.DEVNULL,
+            env=spec.child_environment(os.environ, discovery=True), stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True))
         try:
             process = await asyncio.shield(spawn)

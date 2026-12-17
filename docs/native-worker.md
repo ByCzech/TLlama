@@ -55,10 +55,16 @@ for controlled tests. `scripts/worker-smoke.py --transport tcp` exercises this
 alternative; `--port` requires it. This is not remote worker support: process
 ownership, model paths and teardown remain local. A future remote adapter must
 define authenticated/encrypted transport, remote lifecycle and model placement
-separately. Parent native
-server settings (`LLAMA_ARG_*`, `LLAMA_API_KEY`, `MTMD_BACKEND_DEVICE`, Vertex
-`AIP_*`) and `GGML_BACKEND_PATH` are removed. Per-worker GPU visibility variables
-can override inherited values without changing global `os.environ`.
+separately. Workers filter parent native server settings by default.
+Set `inherit_llama_args = true` in `[engine]` to pass the daemon's
+`LLAMA_ARG_*` variables to model workers. Device discovery still filters
+these variables. The native parser processes environment values before
+command-line arguments. A worker launched with `LLAMA_ARG_THINK_BUDGET=256`
+uses that default for chat requests with an omitted budget or `-1`.
+
+`LLAMA_API_KEY`, `MTMD_BACKEND_DEVICE`, Vertex `AIP_*`, and
+`GGML_BACKEND_PATH` are filtered. Per-worker GPU visibility variables can
+override inherited values without changing global `os.environ`.
 
 This does not isolate SDK plugins. Installed plugin loading and system
 alternatives retain their current packaging behavior; do not switch alternatives
