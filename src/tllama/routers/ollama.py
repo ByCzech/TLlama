@@ -299,12 +299,7 @@ async def pull_model_ollama(request: PullRequest):
                         {download_task}, timeout=_PULL_PROGRESS_INTERVAL_SECONDS
                     )
 
-                    completed, total = progress.snapshot()
-                    yield json.dumps({
-                        "status": "downloading model",
-                        "completed": completed,
-                        "total": total,
-                    }) + "\n"
+                    yield json.dumps(progress.event()) + "\n"
 
                     if done:
                         break

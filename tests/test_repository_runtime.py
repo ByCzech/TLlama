@@ -384,6 +384,34 @@ def test_pull_completes_shards_and_rechecks_every_remote_member(manager, hf, ext
     assert changed != str(path) and len(hf.calls) == 4
 
 
+@pytest.mark.parametrize('lookup_available', [True, False])
+def test_sharded_pull_reports_group_size_and_position_before_transfers(manager, hf, monkeypatch, lookup_available):
+    names = [f'nested/model-{i:05d}-of-00002.gguf_file' for i in (1, 2)]
+    sizes = {name: len(hf.add(name, shard=i, count=2)) for i, name in enumerate(names)}
+    progress = PullProgress()
+    events = []
+
+    def sizes_lookup(repo_id, filenames, token, revision):
+        assert (repo_id, filenames, token, revision) == ('ns/repo', names, 'token', 'revision')
+        return sizes if lookup_available else {}
+
+    def download(**kwargs):
+        events.append(progress.event())
+        return hf.download(**kwargs)
+
+    monkeypatch.setattr(manager, '_fetch_hf_file_sizes_sync', sizes_lookup)
+    monkeypatch.setattr(sys.modules['huggingface_hub'], 'hf_hub_download', download)
+    result = manager._pull_hf_file_sync('ns/repo', names[0], token='token', revision='revision',
+                                       progress=progress, include_model=True, model_ext='.gguf_file')
+    total = sum(sizes.values())
+    assert result['model'] == 'ns/repo/model'
+    assert [event['shard'] for event in events] == [1, 2]
+    assert [event['shards'] for event in events] == [2, 2]
+    assert [event['total'] for event in events] == ([total, total] if lookup_available else [0, 0])
+    assert [event['completed'] for event in events] == [0, sizes[names[0]]]
+    assert progress.snapshot() == (total, total)
+
+
 @pytest.mark.parametrize('extension,stream', [('.gguf_file', True), ('.bin', False), ('', True)])
 def test_public_pull_stores_explicit_extension_as_origin_only(manager, hf, client, monkeypatch, extension, stream):
     monkeypatch.setattr(ollama, 'model_manager', manager)

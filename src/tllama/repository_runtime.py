@@ -279,9 +279,26 @@ def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=No
                         progress.add(size)
                     return register_pull(manager, repo_id, filename, base, group.sources, group.metadata,
                                          group.digests, index['files'])
-    # completed already accumulates bytes across bars; total must likewise
-    # cover the whole split group instead of being reset by each shard.
+    remote_parent = Path(filename).parent
+
+    def remote_members(names):
+        basenames = names if model_ext is None else [name[:-5] + model_ext for name in names]
+        return [(remote_parent / name).as_posix() for name in basenames]
+
+    files = [filename]
     totals = {filename: progress.snapshot()[1]} if progress is not None else {}
+
+    def group_total():
+        return sum(totals[remote] for remote in files) if all(totals.get(remote) for remote in files) else 0
+
+    if progress is not None:
+        split = re.fullmatch(r'.+-00001-of-(\d{5})\.gguf', gguf_basename)
+        if split and 1 < int(split[1]) <= 2048:
+            files = remote_members(shard_names(gguf_basename, {'split.count': int(split[1])}))
+            progress.set_shard(1, len(files), 0)
+            totals.update(manager._fetch_hf_file_sizes_sync(
+                repo_id, [remote for remote in files if not totals.get(remote)], token, revision))
+
     class FileProgress:
         def __init__(self, remote):
             self.remote = remote
@@ -289,30 +306,37 @@ def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=No
         def set_total(self, total):
             if total:
                 totals[self.remote] = int(total)
-                progress.set_total(sum(totals.values()))
+                progress.set_total(group_total())
 
         def add(self, count):
             progress.add(count)
 
     with temporary_directory(manager.repository, parent='.tllama/downloads', prefix='pull-',
                              purpose='pull') as (directory, pin):
-        def download(remote):
+        def download(remote, number):
+            if progress is not None:
+                progress.set_shard(number, len(files), group_total())
             result = Path(hf_hub_download(repo_id=repo_id, filename=remote, revision=revision, token=token,
                                          local_dir=directory,
                                          tqdm_class=_hf_tqdm_class_for(FileProgress(remote)) if progress is not None else None))
             if result.resolve() != (directory / remote).resolve() or not result.resolve().is_relative_to(directory.resolve()):
                 raise ValueError('HF downloader returned a path outside its owned staging directory.')
+            if progress is not None:
+                if not totals.get(remote):
+                    totals[remote] = result.stat().st_size
+                progress.set_total(group_total())
             return result
-        first = download(filename)
+        first = download(filename, 1)
         names = shard_names(gguf_basename, read_gguf_metadata(str(first)))
-        remote_names = names if model_ext is None else [name[:-5] + model_ext for name in names]
-        remote_parent = Path(filename).parent
-        files = [(remote_parent / name).as_posix() for name in remote_names]
-        sources = [first] + [download(remote) for remote in files[1:]]
+        # Only the GGUF header determines which files may be published.
+        files = remote_members(names)
+        sources = [first] + [download(remote, number) for number, remote in enumerate(files[1:], 2)]
+        if progress is not None:
+            progress.set_shard(len(files), len(files), group_total())
         group = prepare_group(sources, names=names)
         # Validation uses conventional shard names. Record the literal remote
         # basenames when publishing the weights and their provenance.
-        group = replace(group, names=tuple(remote_names))
+        group = replace(group, names=tuple(Path(remote).name for remote in files))
         with manager.repository.lock():
             pin.update(groups=[group.relative_paths[0].parts[1]])
             paths = manager.repository.publish(group, link_owned=True)
