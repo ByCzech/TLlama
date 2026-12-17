@@ -45,7 +45,7 @@ def test_projector_definition_protects_all_shards_from_prune_and_is_removed_expl
     for number, name in enumerate(files):
         hf.add(name, arch='clip', shard=number if split else None, count=2 if split else None)
     path = Path(manager._pull_hf_file_sync('ns/repo', files[0]))
-    name = 'ns/repo/' + Path(files[0]).stem
+    name = 'ns/repo/mmproj'
     checked = check_repository(manager.repository, hashes=True)
     assert checked['ok'] and not checked['issues']
     assert checked['groups'][0]['references'] == [name]

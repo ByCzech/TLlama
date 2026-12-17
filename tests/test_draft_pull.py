@@ -35,7 +35,7 @@ def test_draft_pull_reuse_shards_info_and_prune_protection(manager, hf, tmp_path
         monkeypatch.setattr(aliased, '_fetch_hf_file_info_sync', manager._fetch_hf_file_info_sync)
         manager = aliased
     path = Path(manager._pull_hf_file_sync('ns/repo', filenames[0]))
-    name = 'ns/repo/' + Path(filenames[0]).stem
+    name = 'ns/repo/anonymous'
     target = manager.models_dir / definition_path(name)
     custom = ('# Keep user comment\r\n' + target.read_text().replace('\n', '\r\n')).encode()
     target.write_bytes(custom)

@@ -171,6 +171,8 @@ def register_pull(manager, repo_id, filename, base, paths, metadata, digests, so
     else:
         model_type = 'mmproj' if metadata.get('is_projector') else 'main'
     role = 'llm' if model_type == 'main' else model_type
+    if len(paths) > 1:
+        base = base.removesuffix(f'-00001-of-{len(paths):05d}')
     candidates = [base] + [base + f'_{number:02d}' for number in range(1, 100)]
     previous = index.get('model')
     if isinstance(previous, str) and previous in candidates:

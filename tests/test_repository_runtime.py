@@ -242,7 +242,7 @@ def test_repeat_pull_uses_store_root_for_every_member(manager, hf, monkeypatch, 
     first = Path(aliased._pull_hf_file_sync('ns/repo', names[0]))
     members = sorted(first.parent.glob('*.gguf'))
     signatures = {path.name: (path.stat().st_ino, path.read_bytes()) for path in members}
-    definition = root / definition_path('ns/repo/' + Path(names[0]).stem)
+    definition = root / definition_path('ns/repo/model')
     custom = None
     if arch == 'llama':
         custom = definition.read_text() + '# Preserve user settings\n[system]\nprompt="Czech"\n'
@@ -266,12 +266,12 @@ def test_repeat_pull_uses_store_root_for_every_member(manager, hf, monkeypatch, 
     if arch == 'llama':
         assert definition.read_text() == custom
         assert parse_model_toml(custom).llm_model == before['path']
-        copy_definition(aliased, 'ns/repo/' + Path(names[0]).stem, 'copy')
+        copy_definition(aliased, 'ns/repo/model', 'copy')
         assert aliased.read_model_definition('copy') == custom
     else:
         spec = parse_model_toml(definition.read_text())
         assert spec.model_type == 'mmproj' and spec.mmproj_model == before['path']
-        assert before['model'] == 'ns/repo/' + Path(names[0]).stem
+        assert before['model'] == 'ns/repo/model'
         assert not aliased._list_local_models_sync()
     assert not list((root / '.tllama/downloads').iterdir())
 
