@@ -214,7 +214,7 @@ def test_pull_split_head_with_later_trunk_never_becomes_helper(manager, hf, tmp_
         names = ('blk.48.nextn.eh_proj.weight',) if i else (('blk.0.attn_norm.weight',) if integrated else ())
         hf.files['ns/repo', name] = fixture_file(tmp_path / name, shard=i, names=names).read_bytes()
     manager._pull_hf_file_sync('ns/repo', 'anonymous-00001-of-00002.gguf')
-    spec = parse_model_toml(manager.read_model_definition('ns/repo/anonymous-00001-of-00002'))
+    spec = parse_model_toml(manager.read_model_definition('ns/repo/anonymous'))
     assert spec.model_type == ('main' if integrated else 'draft')
 
 
