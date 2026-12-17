@@ -34,10 +34,17 @@ ownership/access before starting upgraded daemons. The new runtime refuses a
 nonempty unconverted store rather than interpreting its names automatically.
 
 The tllama package installs both /usr/bin/tllama (client) and /usr/bin/tllamad
-(foreground daemon), using the system Python. It depends on tllama-server,
-whose metapackage supplies the private native runtime and CPU backend. Install
-additional tllama-server backend packages for GPU acceleration. Models are
-not included and are not downloaded by package installation.
+(foreground daemon), using the system Python. A regular APT installation
+includes the recommended tllama-server metapackage, which supplies the private
+native runtime and CPU backend. Install additional backend packages for GPU
+acceleration. To use the client with a remote daemon, install without a local
+inference engine:
+
+  apt install --no-install-recommends tllama
+
+The daemon reports an unavailable engine when a request needs inference.
+Install tllama-server or configure an available engine to run models locally.
+Models are installed separately.
 
 Configuration and service
 -------------------------
