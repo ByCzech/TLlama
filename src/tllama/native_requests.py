@@ -148,6 +148,16 @@ def _chat_metadata(metadata_info, resolved, tools):
     return reasoning_metadata
 
 
+def reasoning_budget_tokens(options):
+    key = "reasoning_budget_tokens"
+    if key not in options:
+        return None
+    budget = options[key]
+    if type(budget) is not int or not -1 <= budget < 2**31:
+        raise ValueError(f"{key} must be an integer from -1 to 2147483647")
+    return budget
+
+
 def prepare_chat(messages, opts, *, resolved: ResolvedWorkerConfig, metadata_info=None,
                  think=None, response_format=None, tools=None, tool_choice=None,
                  parallel_tool_calls=None, normalized_messages=None, tool_api="ollama") -> NativeRequest:
@@ -157,6 +167,9 @@ def prepare_chat(messages, opts, *, resolved: ResolvedWorkerConfig, metadata_inf
     body.update({"messages": _chat_messages(messages, resolved, normalized_messages, tool_api=tool_api),
                  "reasoning_format": "deepseek"})  # Structured fields, never legacy reasoning-in-content.
     body.update(_think_payload(think, reasoning_metadata))
+    budget = reasoning_budget_tokens(opts or {})
+    if budget is not None:
+        body["reasoning_budget_tokens"] = budget
     if response_format is not None:
         body["response_format"] = _response_format(response_format)
     for name, value in {"tools": tools, "tool_choice": tool_choice,
@@ -214,6 +227,8 @@ def prepare_completion(prompt: str, opts, *, resolved: ResolvedWorkerConfig, met
     """Accept already-rendered or raw text; do not invent template/FIM policy."""
     if not isinstance(prompt, str):
         raise ValueError("Completion prompt must be a string")
+    if reasoning_budget_tokens(opts or {}) is not None:
+        raise UnsupportedNativeInput("reasoning_budget_tokens requires native chat; use /api/chat")
     validate_format(format_value)
     body = build_native_sampling(opts or {}, metadata_info, resolved=resolved)
     body["prompt"] = prompt

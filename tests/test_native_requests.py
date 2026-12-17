@@ -73,8 +73,26 @@ def test_think_aliases_are_typed_and_native_reasoning_is_structured(resolved, va
     assert body["reasoning_format"] == "deepseek"
 
 
+@pytest.mark.parametrize("budget", [-1, 0, 256, 2**31 - 1])
+def test_reasoning_budget_is_forwarded_to_native_chat(resolved, budget):
+    body = prepare_chat([], {"reasoning_budget_tokens": budget}, resolved=resolved, think=True).body()
+    assert body["reasoning_budget_tokens"] == budget
+
+
+@pytest.mark.parametrize("budget", [-2, 2**31, True, None, "256", 1.5])
+def test_invalid_reasoning_budget_is_rejected(resolved, budget):
+    with pytest.raises(ValueError, match="reasoning_budget_tokens"):
+        prepare_chat([], {"reasoning_budget_tokens": budget}, resolved=resolved)
+
+
+def test_native_completion_rejects_reasoning_budget(resolved):
+    with pytest.raises(UnsupportedNativeInput, match="requires native chat"):
+        prepare_completion("raw", {"reasoning_budget_tokens": 0}, resolved=resolved)
+
+
 def test_unspecified_think_does_not_override_template_defaults(resolved):
     body = prepare_chat([], {}, resolved=resolved).body()
+    assert "reasoning_budget_tokens" not in body
     assert "chat_template_kwargs" not in body and "reasoning_effort" not in body
 
 

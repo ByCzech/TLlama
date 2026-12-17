@@ -101,3 +101,18 @@ Omission leaves the Mini high default untouched. Unknown/edited templates retain
 existing passthrough behavior. Actual generated reasoning is never discarded.
 See [the recipe](inkling2-mini.md) for the text-only generate limitation; this
 profile does not add training-span tags to the local completion renderer.
+
+
+## Token budget for native chat
+
+Send the integer `options.reasoning_budget_tokens` to `/api/chat`. With a
+template whose reasoning boundaries are recognized by the native runtime,
+`0` ends reasoning immediately and a positive value caps reasoning tokens.
+The request does not reload the model. The same option works for
+`/api/generate` when TLlama routes it through native chat, including Inkling
+2 Mini with its original template. Raw generation and FIM use a different
+native endpoint.
+
+TLlama leaves the worker's startup budget unset. Native chat treats an omitted
+option and explicit `-1` as inheritance of the worker default, normally
+unlimited. The total output token limit and model context still apply.

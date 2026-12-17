@@ -23,6 +23,23 @@ TEMPLATE = (Path(__file__).with_name('fixtures') / 'inkling2-mini' / 'chat_templ
 METADATA = {'arch': 'inkling2_loop', 'template': TEMPLATE}
 
 
+@pytest.mark.parametrize("endpoint", ["/api/chat", "/api/generate"])
+def test_inkling_reasoning_budget_reaches_chat_without_a_worker_override(client, native_reply, endpoint):
+    state = native_reply(metadata=METADATA)
+    payload = {"model": "m", "stream": False, "think": True}
+    if endpoint == "/api/chat":
+        payload["messages"] = [{"role": "user", "content": "next"}]
+    else:
+        payload["prompt"] = "next"
+    for opts in ({}, {"reasoning_budget_tokens": 0}, {"reasoning_budget_tokens": -1}):
+        response = client.post(endpoint, json={**payload, "options": opts})
+        assert response.status_code == 200, response.text
+        kind, body = state.worker.calls[-1]
+        assert kind == "chat"
+        assert {k: body[k] for k in opts} == opts
+        assert ("reasoning_budget_tokens" in body) == bool(opts)
+
+
 class TrainingGeneration(Extension):
     """Native inference ignores training-span tags; keep their original bytes."""
     tags = {'generation'}
