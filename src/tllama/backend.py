@@ -82,6 +82,7 @@ class PullProgress:
         self._lock = threading.Lock()
         self._total = total
         self._completed = 0
+        self._shard = None
 
     def set_total(self, total: int | None) -> None:
         if not total:
@@ -98,6 +99,19 @@ class PullProgress:
     def snapshot(self) -> tuple[int, int]:
         with self._lock:
             return self._completed, self._total
+
+
+    def set_shard(self, number: int, count: int, total: int) -> None:
+        with self._lock:
+            self._shard = (number, count) if count > 1 else None
+            self._total = total
+
+    def event(self) -> dict:
+        with self._lock:
+            event = {"status": "downloading model", "completed": self._completed, "total": self._total}
+            if self._shard is not None:
+                event["shard"], event["shards"] = self._shard
+            return event
 
 
 def _hf_tqdm_class_for(progress: "PullProgress"):
@@ -1157,6 +1171,24 @@ class ModelManager:
         # The path exists but carries no usable LFS metadata, for instance a
         # directory or a small non-LFS file. Not a reason to refuse the pull.
         return HfFileLookup(HF_LOOKUP_UNKNOWN)
+
+    def _fetch_hf_file_sizes_sync(self, repo_id, filenames, token=None, revision=None):
+        """Get sizes in bounded batches. Missing metadata leaves the total unknown."""
+        sizes = {}
+        try:
+            from huggingface_hub import HfApi
+
+            api = HfApi()
+            for offset in range(0, len(filenames), 100):
+                entries = api.get_paths_info(repo_id, filenames[offset:offset + 100],
+                                             revision=revision, token=token)
+                for entry in entries:
+                    size = getattr(entry, "size", None)
+                    if type(size) is int and size > 0:
+                        sizes[entry.path] = size
+        except Exception as exc:
+            logger.debug("HuggingFace shard size lookup failed for %s: %s", repo_id, exc)
+        return sizes
 
     async def fetch_hf_file_info(
         self,

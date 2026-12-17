@@ -13,9 +13,11 @@ from tllama.cli_status import WaitStatus
 
 def _text(event, *, decimal_units):
     text = event['status']
+    if 'shard' in event and 'shards' in event:
+        text += f" (shard {event['shard']}/{event['shards']})"
     if 'completed' in event:
         text += (f": {size_text(event['completed'], decimal_units=decimal_units)} / "
-                 f"{size_text(event.get('total'), decimal_units=decimal_units)}")
+                 f"{size_text(event.get('total') or None, decimal_units=decimal_units)}")
     return text
 
 
@@ -53,7 +55,7 @@ async def pull_progress(client, model, *, as_json, decimal_units, model_ext=None
                 else:
                     text = _text(event, decimal_units=decimal_units)
                     if status.enabled:
-                        current_phase = (event['status'], event.get('digest'))
+                        current_phase = (event['status'], event.get('digest'), event.get('shard'))
                         if previous is not None and current_phase != phase:
                             status.clear()
                             print(previous, file=sys.stderr, flush=True)
