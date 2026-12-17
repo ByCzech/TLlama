@@ -121,6 +121,10 @@ def test_bare_client_shows_help_without_server_configuration(module, tmp_path):
                         extra_env={'TLLAMA_MAX_LOADED_MODELS': 'invalid'})
     assert result.returncode == 0, result.stderr
     assert 'HTTP client' in result.stdout
+    assert 'tllama <command> --help' in result.stdout
+    for command in ('tllama run --help', 'tllama pull --help', 'tllama create --help',
+                    'tllamad --help', 'man tllama'):
+        assert command in result.stdout
     assert not models.exists()
 
 
