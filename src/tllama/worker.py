@@ -43,6 +43,10 @@ class WorkerStartupError(WorkerError):
     pass
 
 
+class NativeEngineUnavailable(WorkerStartupError):
+    """The configured native worker executable could not be found."""
+
+
 class WorkerStartupTimeout(WorkerStartupError):
     pass
 
@@ -163,7 +167,7 @@ class NativeWorker:
             ) from exc
         except BaseException as exc:
             await self.close()
-            if isinstance(exc, Exception):
+            if isinstance(exc, Exception) and not isinstance(exc, NativeEngineUnavailable):
                 raise WorkerStartupError(f"Native worker startup failed: {exc}\n{self.diagnostics}") from exc
             raise
         return self
@@ -177,6 +181,14 @@ class NativeWorker:
                     (*self._credentials.pass_fds, *self.spec.resource_fds,
                      *(fd for pin in self._repository_pins for fd in pin.inherited_fds)))),
             )
+        except FileNotFoundError as exc:
+            if exc.filename != str(self.spec.executable):
+                raise
+            raise NativeEngineUnavailable(
+                f"Native inference engine unavailable at {self.spec.executable}. "
+                "Install tllama-server (apt install tllama-server) or configure "
+                "an available inference engine in [engine]."
+            ) from exc
         finally:
             self._credentials.close_fd()
         self._drainers = [asyncio.create_task(self._drain(pipe, name)) for pipe, name in

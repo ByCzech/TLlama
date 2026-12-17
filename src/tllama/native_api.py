@@ -23,7 +23,7 @@ from tllama.native_config import _plain
 from tllama.native_requests import NativeRequest
 from tllama.native_tools import ToolCalls, full_calls, ollama_calls
 from tllama.residency import ResidencyClosed
-from tllama.worker import WorkerProtocolError, WorkerRequestError
+from tllama.worker import NativeEngineUnavailable, WorkerProtocolError, WorkerRequestError
 
 
 def _object(value, label):
@@ -330,7 +330,7 @@ def public_error(error, *, api, phase="inference"):
     status = 500
     if isinstance(error, TomlModelError):
         pass
-    elif isinstance(error, ResidencyClosed):
+    elif isinstance(error, (ResidencyClosed, NativeEngineUnavailable)):
         status = 503
     elif isinstance(error, WorkerRequestError):
         status = error.status_code

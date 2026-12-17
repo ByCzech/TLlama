@@ -11,7 +11,7 @@ from tllama.native_api import (NativeAPI, NativeResult, RequestStats, ReplyConte
     ollama_response, openai_response, ollama_stream, openai_stream, public_error, _read_events)
 from tllama.native_requests import NativeRequest
 from tllama.residency import ResidencyClosed
-from tllama.worker import WorkerProtocolError, WorkerRequestError, WorkerExited
+from tllama.worker import NativeEngineUnavailable, NativeWorker, WorkerProtocolError, WorkerRequestError, WorkerExited
 
 
 CHAT = NativeRequest("chat", {"messages": []})
@@ -237,3 +237,17 @@ def test_pre_header_error_status_and_public_envelope_matrix(error, phase, oa, ol
             assert "param" in translated.body(api)["error"]
         else:
             assert isinstance(translated.body(api)["error"], str)
+
+async def test_missing_engine_reports_unavailable_with_installation_hint(tmp_path):
+    from tllama.worker_config import WorkerLaunchSpec
+
+    launch = WorkerLaunchSpec(model=tmp_path / "weights.gguf", device="none",
+                              executable=tmp_path / "missing-tllama-server")
+    worker = NativeWorker(launch)
+    with pytest.raises(NativeEngineUnavailable, match="apt install tllama-server") as missing:
+        await worker.start()
+    assert worker.state == "closed"
+    for api in ("ollama", "openai"):
+        response = public_error(missing.value, api=api, phase="load")
+        assert response.status == 503
+        assert str(launch.executable) in response.message
