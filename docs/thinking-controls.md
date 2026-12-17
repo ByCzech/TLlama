@@ -4,6 +4,54 @@ Ollama chat/generate `think` and OpenAI chat `reasoning_effort` /
 `reasoning.effort` use a shared resolver. These request-level controls are
 separate from assistant `message.reasoning` history and the output parser.
 
+## Use thinking controls
+
+| Control | Effect |
+| --- | --- |
+| Thinking (`--think`, Ollama `think`) | Ask the model to enable or disable reasoning, or select a supported level. Omit the control to use the model's default. |
+| Reasoning effort (OpenAI `reasoning.effort` or `reasoning_effort`) | Select a model-supported level. Names and the ability to disable thinking depend on the effective template and backend. |
+| Reasoning budget (TLlama `options.reasoning_budget_tokens`) | Limit thinking tokens on requests handled by native chat with recognized reasoning boundaries. This is separate from the total output token limit. |
+| Reasoning display (`--hide-thinking`, `--show-thinking`) | Control whether the client prints reasoning text on stderr. The request, stored conversation and JSON events retain their reasoning fields. |
+
+Start a session or make a single request using the chosen control:
+
+```sh
+tllama run MODEL --think true
+tllama run MODEL --think false 'Give me the short answer.'
+tllama run MODEL --think low --hide-thinking 'Explain this result.'
+tllama run MODEL --option reasoning_budget_tokens=256 'Explain this result.'
+```
+
+At the interactive prompt, `/set think false`, `/set think true` and
+`/set think low` affect the next turn. Use
+`/set parameter reasoning_budget_tokens 256` for a token budget and
+`/show parameters` to inspect session overrides. Use
+`tllama show MODEL --json` to see the server's model metadata. Where TLlama
+qualifies a thinking profile, the response exposes `thinking.values` and
+`thinking.default`. See [the qualified profiles](#qualified-versus-unknown-contracts)
+for examples of model-specific fallback.
+
+For the default terminal display, set `hide_thinking = true` in the
+`[display]` table of client TOML. Select `--show-thinking` for an individual
+run. The interactive `/set think` command controls generation.
+
+Ollama-compatible chat accepts the thinking selector and TLlama's request budget:
+
+```sh
+curl -sS http://127.0.0.1:54800/api/chat -H 'Content-Type: application/json' \
+  -d '{"model":"MODEL","messages":[{"role":"user","content":"Explain this result."}],"think":"low","options":{"reasoning_budget_tokens":256},"stream":false}'
+```
+
+OpenAI-compatible Chat Completions selects reasoning effort:
+
+```sh
+curl -sS http://127.0.0.1:54800/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"MODEL","messages":[{"role":"user","content":"Explain this result."}],"reasoning_effort":"low","stream":false}'
+```
+
+Use a model and a level supported by the selected backend. The budget field
+shown above is a TLlama extension to the Ollama-style request.
+
 ## Selection and warnings
 
 Nonempty `reasoning.effort` takes precedence over `reasoning_effort`. Missing,
@@ -60,8 +108,7 @@ actual model template or the request override. An override or changed template
 must qualify independently. Both native chat arguments and the existing local
 generate renderer use the same resolver; optional prefill comparison does not
 duplicate warnings. Raw generate continues to own its literal prompt and does
-not render thinking controls. No second renderer, HTTP field, TOML field or
-startup hardware/model probe is added.
+not render thinking controls.
 
 Missing/null/empty controls do not inject flags or effort or change model,
 sampling, worker, KV, MTP or cache defaults. The parser still separates actual

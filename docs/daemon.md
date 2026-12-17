@@ -28,6 +28,9 @@ process environment. Invalid configuration exits 2 with a diagnostic on stderr.
 `--check-config` checks the configuration contract; runtime availability and
 model/device compatibility are checked when actually used.
 
+Use `tllamad --help` for server options and `tllamad repo <command> --help`
+for a repository operation. Debian installs `man tllamad`.
+
 ## Local repository integrity check
 
 ```sh
@@ -193,14 +196,14 @@ and sampling settings remain omitted, so native/model defaults keep applying.
 | `engine.inherit_llama_args` | — | — | `false` |
 | `engine.version_policy` | `--runtime-version-policy` | `TLLAMA_RUNTIME_VERSION_POLICY` | `warn` |
 | `engine.backend_priority` | `--backend-priority` | `TLLAMA_BACKEND_PRIORITY` | `CUDA,ROCm,SYCL,Vulkan` |
-| `engine.ignore_unsupported_runner` | `--ignore-unsupported-runner` / negative form | `TLLAMA_IGNORE_UNSUPPORTED_RUNNER` | `false` |
+| `engine.ignore_unsupported_runner` | `--ignore-unsupported-runner` / `--no-ignore-unsupported-runner` | `TLLAMA_IGNORE_UNSUPPORTED_RUNNER` | `false` |
 | `lifecycle.keep_alive` | `--keep-alive` | `TLLAMA_KEEP_ALIVE` | `5m` |
 | `lifecycle.max_loaded_models` | `--max-loaded-models` | `TLLAMA_MAX_LOADED_MODELS` | `1` |
 | `[[lifecycle.device]]` | — | `TLLAMA_DEVICE_LIMITS` (JSON array, replaces whole list) | Empty; nonempty list implies global 0 unless explicitly set |
 | `lifecycle.janitor_interval` | `--janitor-interval` | `TLLAMA_JANITOR_INTERVAL` | `10` seconds |
 | `cache.metadata_ttl` | `--metadata-cache-ttl` | `TLLAMA_METADATA_CACHE_TTL` | `300` seconds |
 | `telemetry.memory_source` | `--memory-source` | `TLLAMA_MEMORY_SOURCE` | `auto` |
-| `telemetry.memory_compare` | `--memory-compare` / negative form | `TLLAMA_MEMORY_COMPARE` | `false` |
+| `telemetry.memory_compare` | `--memory-compare` / `--no-memory-compare` | `TLLAMA_MEMORY_COMPARE` | `false` |
 | `runtime.n_ctx` | `--context-length` | `TLLAMA_CONTEXT_LENGTH` | `0` = trained maximum |
 | `runtime.device` | `--device` | `TLLAMA_RUNTIME_DEVICE` | automatic selection |
 | `runtime.n_gpu_layers` | `--gpu-layers` | `TLLAMA_RUNTIME_N_GPU_LAYERS` | native fit when automatic |
@@ -208,9 +211,9 @@ and sampling settings remain omitted, so native/model defaults keep applying.
 | `runtime.n_threads_batch` | `--threads-batch` | `TLLAMA_RUNTIME_N_THREADS_BATCH` | native automatic |
 | `runtime.n_batch` | `--batch-size` | `TLLAMA_RUNTIME_N_BATCH` | `512` |
 | `runtime.n_ubatch` | `--ubatch-size` | `TLLAMA_RUNTIME_N_UBATCH` | `512` |
-| `runtime.flash_attn` | `--flash-attention` / negative form | `TLLAMA_RUNTIME_FLASH_ATTN` | `false` |
-| `runtime.use_mmap` | `--mmap` / negative form | `TLLAMA_RUNTIME_USE_MMAP` | `true` |
-| `runtime.use_mlock` | `--mlock` / negative form | `TLLAMA_RUNTIME_USE_MLOCK` | `false` |
+| `runtime.flash_attn` | `--flash-attention` / `--no-flash-attention` | `TLLAMA_RUNTIME_FLASH_ATTN` | `false` |
+| `runtime.use_mmap` | `--mmap` / `--no-mmap` | `TLLAMA_RUNTIME_USE_MMAP` | `true` |
+| `runtime.use_mlock` | `--mlock` / `--no-mlock` | `TLLAMA_RUNTIME_USE_MLOCK` | `false` |
 | `runtime.type_kv` | `--kv-cache-type` | `TLLAMA_KV_CACHE_TYPE` | worker `f16` |
 | `runtime.type_k` | `--k-cache-type` | `TLLAMA_K_CACHE_TYPE` | same-layer shorthand |
 | `runtime.type_v` | `--v-cache-type` | `TLLAMA_V_CACHE_TYPE` | same-layer shorthand |
@@ -227,7 +230,7 @@ unchanged. There is no arbitrary native CLI passthrough.
 Within one layer, a dedicated port wins over a port inside `host`; a host-only
 override retains the lower layer's port. Bracketed IPv6 and the legacy HTTP(S)
 listener spelling work; an HTTP(S) spelling does not enable TLS.
-Use `TLLAMA_LOG_LEVEL` and `TLLAMA_RUNTIME_FLASH_ATTN` for logging and flash
+Use `-h` or `--help` for a command’s options. Use `TLLAMA_LOG_LEVEL` and `TLLAMA_RUNTIME_FLASH_ATTN` for logging and flash
 attention. Unknown nonempty `TLLAMA_*` environment settings stop startup rather
 than being ignored. A K/V shorthand overrides both
 lower-layer sides, then explicit same-layer sides override the shorthand.
