@@ -26,7 +26,8 @@ from tllama.native_fim import prepare_fim, validate_fim_input
 from tllama.native_tool_input import tool_options
 from tllama.native_requests import (NativeRequest, prepare_ollama_chat, prepare_openai_chat,
                                    prepare_completion, prepare_ollama_generate_chat,
-                                   _response_format, normalize_chat_input, openai_sampling_options)
+                                   _response_format, normalize_chat_input, openai_sampling_options,
+                                   reasoning_budget_tokens)
 from tllama.residency import _settle_owned
 from tllama.worker import WorkerProtocolError
 
@@ -86,7 +87,10 @@ def _validate(request, api, kind):
         normalize_think(request.think)
         validate_format(request.format)
         validate_sampling_options(request.options)
+        budget = reasoning_budget_tokens(request.options)
         if kind == "completion":
+            if budget is not None and (request.raw or request.suffix is not None):
+                raise ValueError("reasoning_budget_tokens requires native chat; use /api/chat")
             if request.suffix is not None:
                 validate_fim_input(request)
             if request.context:
