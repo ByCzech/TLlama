@@ -6,8 +6,11 @@ tllama \- command-line client for a TLlama or Ollama-compatible server
 .RI [ options ] " command " [ arguments ]
 .SH DESCRIPTION
 .B tllama
-connects to an existing server. With no command it displays help.
-It does not launch a daemon.
+connects to an existing server. With no command it displays help. For command options, run
+.BR "tllama COMMAND --help" .
+Use
+.BR tllamad (1)
+to start a server.
 .SH COMMANDS
 .TP
 .B list, ls [--all | --type main|mmproj|draft]
@@ -16,7 +19,13 @@ one definition type. Helper filters require the TLlama repository_helpers
 server capability. Projectors and drafts cannot run independently.
 .TP
 .B show MODEL
-Show a model's definition and metadata.
+Show a model's definition and metadata. Select one text field with
+.BR --modelfile ,
+.BR --parameters ,
+.BR --template ,
+.BR --system ,
+or
+.BR --license .
 .TP
 .B ps
 List loaded models.
@@ -25,6 +34,19 @@ List loaded models.
 Download a model through the selected server. Interactive progress updates
 one line; redirected output uses plain status lines and JSON retains NDJSON.
 Standalone projector/draft downloads register typed helper definitions.
+Use
+.B --model-ext EXT
+for a remote extension other than .gguf. Include the leading dot, or use an
+empty argument for an exact filename.
+For a split GGUF, give its first shard. TLlama downloads the complete set and
+reports the active shard and the combined size when known. The registered
+model name uses the shared basename with the shard index removed.
+.RS
+.nf
+tllama pull org/repo/model-00001-of-00002.gguf
+tllama run org/repo/model
+.fi
+.RE
 .TP
 .B rm MODEL...
 Remove model definitions and reclaim managed weights/cache no longer referenced
@@ -40,7 +62,7 @@ and does not perform global repository pruning. Ambiguous aliases remain for
 explicit removal.
 .TP
 .B stop MODEL
-Unload a model.
+Request model unload after active inference leases drain.
 .TP
 .B run MODEL [PROMPT...]
 Run inference, or open an interactive prompt when no prompt or redirected
@@ -50,10 +72,18 @@ input is supplied. Enter /help for interactive commands.
 Copy a model definition while sharing weights. Optional names bind registered
 helpers of the matching role; the new TOML stores direct weight references.
 Attaching a draft does not enable speculation. Helper options require TLlama
-server support.
+server support. Use
+.B --force
+to replace an existing destination definition.
 .TP
 .B create MODEL -f FILE
-Create a model from a TOML definition. Referenced client input files use the
+Create a model from a TOML definition. Use
+.B --file
+or
+.B -f
+to select the definition and
+.B --force
+to replace an existing definition. Referenced client input files use the
 client working directory unless their paths are absolute.
 .TP
 .B version
@@ -80,10 +110,6 @@ the default. API and JSON byte values are unchanged.
 .B run MODEL --verbose, -v, --no-verbose
 Override the default display of request timing and token statistics on stderr.
 .TP
-.B run MODEL --hide-thinking, --show-thinking
-Hide or show reasoning text for completion models. This changes display only,
-not generation controls, conversation messages or JSON events.
-.TP
 .B run MODEL --option KEY=VALUE
 Set a request option; repeatable, with the last value for a key winning.
 VALUE uses JSON syntax, for example num_ctx=32768 or temperature=0.7.
@@ -95,11 +121,49 @@ Attach a client-local image to a vision chat prompt; repeat for multiple
 images in order. Without a prompt, queue the images for the first interactive
 turn. Files are read and sent as base64 data, not server-local paths.
 .TP
-.B --help
+.B -h, --help
 Show help. Each command has its own --help.
 .TP
 .B --version
 Show the installed client version.
+.SH RUN OPTIONS
+.TP
+.B --system TEXT
+Set the session system prompt.
+.TP
+.B --format FORMAT
+Request json or a JSON schema object.
+.TP
+.B --keep-alive DURATION
+Set the server residence duration, for example 5m or 0.
+.SH THINKING AND REASONING
+.TP
+.B --think VALUE
+Use true, false, or a supported reasoning level such as low. Omit the option
+to use the model default. The available levels and ability to turn off
+thinking depend on the model template and inference engine.
+.TP
+.B --hide-thinking, --show-thinking
+Control terminal display of reasoning. The request, stored conversation and
+JSON events retain their reasoning fields.
+.TP
+.B --option reasoning_budget_tokens=N
+Limit reasoning tokens when TLlama routes the request through native chat and
+the template has recognized reasoning boundaries. Zero ends reasoning on
+entry to the reasoning block. A positive value imposes a token budget. An
+omitted value or -1 uses the worker default, normally unlimited.
+.PP
+During interactive chat,
+.B /set think VALUE
+changes the thinking request for subsequent turns and
+.B /set parameter reasoning_budget_tokens N
+sets the budget. The client TOML [display].hide_thinking controls the default
+display for new runs.
+.PP
+The Ollama-style chat API uses think and the TLlama extension
+options.reasoning_budget_tokens. OpenAI-compatible Chat Completions uses
+reasoning.effort or reasoning_effort to select the model's reasoning level.
+See thinking-controls.md for request examples.
 .SH FILES
 .I /etc/tllama/client.toml
 .br
@@ -120,6 +184,17 @@ Both limits apply when saving and loading, are local client preferences and
 are not restored from a saved session. Server and model limits still apply.
 .PP
 .I /usr/share/doc/tllama/docs/cli.md
+.SH ENVIRONMENT
+.TP
+.B TLLAMA_HOST
+Default server address. The --host option has priority.
+.TP
+.B XDG_CONFIG_HOME, APPDATA, XDG_STATE_HOME
+User configuration location (APPDATA takes priority on Windows) and local
+state location for input history and conversation saves.
+.TP
+.B NO_COLOR, TERM
+NO_COLOR disables reasoning color. TERM=dumb disables color and the spinner.
 .SH TERMINAL NOTIFICATIONS
 Notifications are off by default. [notifications] bell=true enables BEL on
 terminal stderr for bell_events (default model_ready and response_finished).
@@ -134,7 +209,8 @@ REPL inputs persist separately per server and model in XDG_STATE_HOME/tllama/his
 (normally ~/.local/state/tllama/history). Files are private to the user.
 Use [history] enabled=false in client.toml or run --no-history to disable
 persistence. run --clear-history removes saved inputs for this scope before
-opening the REPL. Input history does not restore conversation messages.
+opening the REPL. Use run --history to enable persistence when disabled
+in client configuration. Input history does not restore conversation messages.
 .SH SPECULATIVE DECODING
 /set parameter spec_type "none", "draft-mtp" or "draft-dflash" selects one
 strategy for subsequent requests. A changed effective load configuration reloads
@@ -146,7 +222,15 @@ it must be made positive again to enable a selected strategy. Session overrides
 do not edit the stored TOML. Placement and draft K/V/batch settings belong to
 server/model configuration. --verbose displays native drafted/accepted counts
 when available; no speedup is guaranteed. spec_type is a TLlama extension.
-.SH INTERACTIVE IMAGES AND SAVES
+.SH INTERACTIVE COMMANDS
+Use /help or /? for the list and key bindings. Use /bye or /exit to end
+the session. Use //text to send a prompt with a literal leading slash.
+.PP
+/show model, /show parameters and /show system inspect the model and
+session. /set parameter NAME JSON changes a request option. /set system TEXT
+replaces the system prompt and clears the conversation. /set format VALUE,
+/set keep_alive VALUE, /set verbose and /set quiet change session controls.
+.PP
 /image FILE queues an image for the next prompt; quote paths containing spaces.
 /images lists queued images and /unimage INDEX or /unimage all removes them.
 An empty prompt sends queued images alone. Completed turns retain their images;
@@ -155,6 +239,9 @@ and active conversation.
 .PP
 /save NAME writes a private conversation save, including completed image turns.
 /load NAME restores it without the original image files. Pending images are
-not saved. Older clients reject image-bearing saves.
+not saved. /sessions lists saves and /forget NAME removes a save.
 .SH SEE ALSO
 .BR tllamad (1)
+.br
+Install tllama-doc for cli.md and thinking-controls.md in
+/usr/share/doc/tllama/docs/.

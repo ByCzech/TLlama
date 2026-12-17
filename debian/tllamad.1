@@ -48,7 +48,44 @@ Global default native device selection.
 .B --backend-priority LIST
 Comma-separated backend priority.
 .TP
-.B --help
+.B --runtime-version-policy POLICY
+Warn about an unaudited native runtime or require an exact supported version
+with strict.
+.TP
+.B --context-length N, --gpu-layers N
+Set context size and GPU offload defaults. A context size of 0 uses the
+trained maximum. A GPU layer count of -1 offloads all layers.
+.TP
+.B --threads N, --threads-batch N, --batch-size N, --ubatch-size N
+Set evaluation threads, prompt evaluation threads, and logical and physical
+batch sizes.
+.TP
+.B --kv-cache-type TYPE, --k-cache-type TYPE, --v-cache-type TYPE
+Set global K/V cache formats. A side-specific choice overrides the common
+setting at the same configuration layer.
+.TP
+.B --flash-attention, --no-flash-attention, --mmap, --no-mmap
+Enable or disable flash attention or memory mapping.
+.TP
+.B --mlock, --no-mlock
+Enable or disable locking model memory.
+.TP
+.B --keep-alive DURATION, --max-loaded-models N, --janitor-interval SECONDS
+Set the default idle duration, resident model limit and janitor interval.
+.TP
+.B --metadata-cache-ttl SECONDS
+Set the metadata cache TTL in seconds.
+.TP
+.B --memory-source SOURCE, --memory-compare, --no-memory-compare
+Select auto, native or log memory reporting and control telemetry comparison.
+.TP
+.B --log-level LEVEL, --origins LIST, --reload, --no-reload
+Set server logging, additional browser origins, or development reload.
+.TP
+.B --ignore-unsupported-runner, --no-ignore-unsupported-runner
+Control whether unsupported model runner declarations may be ignored.
+.TP
+.B -h, --help
 Show all options and corresponding environment variables.
 .TP
 .B --version
@@ -57,6 +94,9 @@ Show the installed daemon version.
 These one-shot commands run on the repository filesystem as its intended
 service account. They do not start/contact HTTP or load native workers.
 Normal storage configuration applies; --models-dir is an optional override.
+Run
+.B tllamad repo COMMAND --help
+for the operation's options.
 --config, --no-config and --models-dir work before repo or after the operation.
 .TP
 .B repo check [--hashes] [--json]
@@ -102,6 +142,10 @@ XDG_CONFIG_HOME (or ~/.config), then /etc/tllama/server.toml.
 The first existing default file is used, without merging files.
 Relative paths use the daemon's working directory.
 .PP
+The [engine] table accepts args as an array of extra native worker
+arguments and inherit_llama_args as an opt-in to forwarding LLAMA_ARG_*
+from the daemon. The native worker guide describes ordering and scope.
+.PP
 Residency uses either the existing global [lifecycle].max_loaded_models cap
 or per-device [[lifecycle.device]] tables. Each device table requires a
 nonnegative max_loaded_models; zero means unlimited. The optional name is an
@@ -144,4 +188,5 @@ Native runtime supplied by the separate tllama-server package.
 .br
 /usr/share/doc/tllama/README.Debian
 .br
-/usr/share/doc/tllama/docs/daemon.md
+Install tllama-doc for daemon.md and native-worker.md in
+/usr/share/doc/tllama/docs/.
