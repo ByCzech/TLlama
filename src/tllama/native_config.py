@@ -178,7 +178,7 @@ def resolve_worker_config(
     try:
         launch = WorkerLaunchSpec(
             model=model, executable=config.runtime_executable if executable is None else executable,
-            device=device, alias=alias, mmproj=mmproj,
+            extra_args=config.runtime_args, device=device, alias=alias, mmproj=mmproj,
             draft=active_draft(runtime.get("spec_type"), draft, draft_metadata),
             backend_priority=config.backend_priority,
             version_policy=config.runtime_version_policy,

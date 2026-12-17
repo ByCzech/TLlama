@@ -38,6 +38,7 @@ class WorkerLaunchSpec:
     device: str | None
     alias: str = "tllama-worker"
     executable: Path = DEFAULT_EXECUTABLE
+    extra_args: tuple[str, ...] = ()
     mmproj: Path | None = None
     draft: Path | None = None
     n_ctx: int = 2048
@@ -91,6 +92,10 @@ class WorkerLaunchSpec:
     def __post_init__(self):
         if type(self.inherit_llama_args) is not bool:
             raise ValueError("inherit_llama_args must be a boolean")
+        if not isinstance(self.extra_args, (tuple, list)) or any(
+                not isinstance(arg, str) or "\0" in arg for arg in self.extra_args):
+            raise ValueError("extra_args must be a sequence of strings without NUL")
+        object.__setattr__(self, "extra_args", tuple(self.extra_args))
         descriptors = tuple(self.resource_fds)
         if any(type(value) is not int or value < 0 for value in descriptors):
             raise ValueError('resource_fds must contain nonnegative file descriptors')
@@ -232,7 +237,7 @@ class WorkerLaunchSpec:
         host = str(socket_file or api_key_file.parent / 'worker.sock') if self.transport == 'uds' else '127.0.0.1'
         layers = 0 if self.device == "none" else self.n_gpu_layers
         layers_arg = "auto" if self.fit and layers is None else "all" if layers in (None, -1) else str(layers)
-        args = [str(self.executable), "--model", str(self.model), "--alias", self.alias,
+        args = [str(self.executable), *self.extra_args, "--model", str(self.model), "--alias", self.alias,
                 "--host", host, "--port", str(self.port), "--parallel", "1",
                 "--device", self.device, "--n-gpu-layers", layers_arg,
                 "--ctx-size", str(self.n_ctx), "--fit", "on" if self.fit else "off", "--sleep-idle-seconds", "-1",

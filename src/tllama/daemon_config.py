@@ -39,6 +39,7 @@ SETTINGS = {
     'lifecycle.janitor_interval': ('float', 10.0, 'TLLAMA_JANITOR_INTERVAL', 'janitor_interval_seconds'),
     'cache.metadata_ttl': ('float', 300.0, 'TLLAMA_METADATA_CACHE_TTL', 'metadata_cache_ttl_seconds'),
     'engine.executable': ('str', str(DEFAULT_EXECUTABLE), 'TLLAMA_RUNTIME_EXECUTABLE', 'runtime_executable'),
+    'engine.args': ('argv', [], None, 'runtime_args'),
     'engine.inherit_llama_args': ('bool', False, None, 'inherit_llama_args'),
     'engine.version_policy': ('str', 'warn', 'TLLAMA_RUNTIME_VERSION_POLICY', 'runtime_version_policy'),
     'engine.backend_priority': ('names', list(DEFAULT_BACKEND_PRIORITY), 'TLLAMA_BACKEND_PRIORITY', 'backend_priority'),
@@ -92,6 +93,8 @@ def _convert(key, value, *, text=False):
     good = {'str': isinstance(value, str), 'int': type(value) is int,
             'float': type(value) in (int, float), 'bool': type(value) is bool,
             'duration': type(value) in (str, int, float),
+            'argv': isinstance(value, list) and all(isinstance(item, str) and '\0' not in item
+                                                    for item in value),
             'names': isinstance(value, list) and all(isinstance(item, str) for item in value)}[kind]
     if not good or isinstance(value, str) and '\0' in value:
         raise ConfigError(f'expected {kind}')

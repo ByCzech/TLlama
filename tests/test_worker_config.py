@@ -49,6 +49,21 @@ def test_worker_can_inherit_llama_args_without_setting_them_on_device_discovery(
     assert spec().child_environment(inherited) == {"PATH": "/bin"}
 
 
+def test_engine_args_are_literal_and_precede_generated_worker_arguments(tmp_path):
+    from dataclasses import replace
+    from tllama.daemon_config import load_daemon_config
+    from tllama.native_config import resolve_worker_config
+
+    config = tmp_path / "server.toml"
+    config.write_text('[engine]\nargs = ["--reasoning-budget-message", "one argument", "--ctx-size", "512"]\n')
+    daemon = load_daemon_config(config_path=config, environ={}, discover=False)
+    launch = resolve_worker_config(daemon.backend, Path("/models/m.gguf"), None, num_ctx=2048).launch
+    args = options(replace(launch, device="none"))
+    assert args[1:5] == ("--reasoning-budget-message", "one argument", "--ctx-size", "512")
+    assert args[args.index("--ctx-size", 5) + 1] == "2048"
+    assert not spec().extra_args
+
+
 def test_cpu_disables_all_offload_including_the_projector():
     args = options(spec(mmproj=Path("/models/mmproj.gguf")))
     assert args[args.index("--device") + 1] == "none"
