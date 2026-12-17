@@ -41,7 +41,19 @@ def _client_options(parser):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog='tllama', description='TLlama HTTP client.')
+    parser = argparse.ArgumentParser(
+        prog='tllama',
+        description='TLlama HTTP client.',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            'For command options, run tllama <command> --help.\n'
+            '  tllama run --help       Thinking, inference options, and images\n'
+            '  tllama pull --help      Hugging Face model downloads\n'
+            '  tllama create --help    Local TOML and weight imports\n'
+            '\n'
+            'For server options, run tllamad --help. See also man tllama.'
+        ),
+    )
     parser.add_argument('--version', action='version', version=f'tllama {get_version()}')
     _client_options(parser)
     commands = parser.add_subparsers(dest='command')
@@ -82,7 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
             from tllama.cli_run import add_run_options
             add_run_options(command)
         elif name == 'pull':
-            command.add_argument('model')
+            command.add_argument('model', help='Hugging Face path, for example org/repo/file.gguf. '
+                                 'For split GGUF, specify the first shard.')
             command.add_argument('--model-ext', metavar='EXT',
                                  help='Append this remote filename extension, including the dot. Use "" for an exact name.')
         elif name == 'stop':

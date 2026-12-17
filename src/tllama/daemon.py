@@ -12,7 +12,11 @@ from tllama.daemon_options import add_daemon_options
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tllamad", description="TLlama server.")
+    parser = argparse.ArgumentParser(
+        prog="tllamad",
+        description="TLlama server.",
+        epilog="For repository options, run tllamad repo <command> --help. See also man tllamad.",
+    )
     parser.add_argument("--version", action="version", version=f"tllamad {get_version()}")
     add_daemon_options(parser)
     commands = parser.add_subparsers(dest='command')
