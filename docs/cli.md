@@ -9,6 +9,8 @@ There are no client `serve` or `start` commands.
 tllamad                         # foreground server; existing TLLAMA_* environment
 python -m tllama.daemon          # equivalent from a checkout
 tllama --help
+tllama run --help               # any client command accepts --help
+tllamad repo check --help       # detailed help for a repository operation
 python -m tllama --help          # client from a checkout
 tllama --version                # installed client version; no network access
 tllamad --version               # installed daemon version; no server startup
@@ -23,6 +25,10 @@ Repository maintenance is local: use `tllamad repo check [--hashes] [--json]`
 on the machine containing the repository. It has no HTTP endpoint and no
 corresponding `tllama` client command; see [local integrity checks](daemon.md#local-repository-integrity-check).
 
+The Debian package provides `man tllama` and `man tllamad`. Use `-h` as
+a short spelling of `--help`. The client commands are `list` (`ls`), `show`,
+`ps`, `version`, `pull`, `rm`, `stop`, `run`, `cp` and `create`.
+
 ## Repository format
 
 New repositories use the explicit format-2 layout. Local imports use `create`
@@ -34,6 +40,8 @@ all daemons and writers stopped. See [model repositories](model-repositories.md)
 
 ```sh
 tllama list                      # alias: ls
+tllama list --all                # include standalone projectors and drafts
+tllama list --type draft        # main, mmproj, or draft
 tllama show MODEL
 tllama show MODEL --modelfile     # original TLlama TOML, verbatim
 tllama show MODEL --parameters
@@ -88,6 +96,10 @@ the model ID is cheap. An unreadable component leaves the ID unavailable.
 both automatic files. A missing explicit file is an error. Files are read only
 by the CLI; constructing the Python HTTP client does not discover configuration.
 Help and `--version` do not read configuration or contact a server.
+Client environment settings include `TLLAMA_HOST` for the default address,
+`XDG_CONFIG_HOME` (or `APPDATA` on Windows) for user configuration, and
+`XDG_STATE_HOME` for local history and saves. `NO_COLOR` disables reasoning
+color and `TERM=dumb` disables color and spinner output.
 
 ```toml
 [client]
@@ -192,9 +204,11 @@ Existing valid persistent caches survive a daemon restart.
 ```sh
 tllama pull org/repository/file.gguf
 tllama pull org/repository/file.gguf --json
+tllama pull unsloth/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf
 tllama pull org/repository/subdir/file --model-ext .gguf_file
 tllama pull org/repository/subdir/file --model-ext ""
 tllama rm first-model second-model
+tllama rm MODEL --remove-unused-helpers # TLlama-only, respects shared helpers
 tllama stop MODEL
 ```
 
@@ -203,6 +217,15 @@ its leading dot, or pass an empty string to use the exact name. This option
 requires daemon support. TLlama validates the GGUF content and uses its usual
 `.gguf` names for stored weights. In direct `/api/pull` calls the optional JSON
 field is `model_ext`, with the same semantics.
+
+To download a split GGUF, specify its **first shard**. TLlama downloads the
+remaining shards from the same directory and verifies their headers before
+registration. The example registers
+`unsloth/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ3_XXS`, which is the name to
+pass to `run`. Progress counts completed bytes across the set. When Hub
+metadata gives every shard's size, the combined size is available before
+the transfer. Progress also identifies the current shard and count. The
+corresponding NDJSON fields are `shard` and `shards`.
 
 `pull` uses the server's Hugging Face reference syntax and credentials;
 it is not an Ollama registry download. Human progress goes to stderr, followed
@@ -218,8 +241,7 @@ including success, malformed progress and early termination.
 On an interactive stderr terminal, `pull` reuses the run spinner and updates
 one line while waiting or downloading. Known positive totals also show a
 progress bar when the terminal is wide enough. Each phase leaves only its
-last progress line in the terminal history; changed totals (including shards)
-come directly from the latest server event. Unknown totals keep the spinner.
+last progress line in the terminal history. Unknown totals keep the spinner.
 Success, failure and Ctrl+C clear and join the indicator before returning.
 Redirected stderr, `TERM=dumb` and terminals without spinner character support
 retain the readable line output without terminal control sequences. `--json`
@@ -298,6 +320,8 @@ sets a session system message, `--think` accepts true/false or a supported level
 `--format` accepts json or a JSON schema object, and `--keep-alive` selects a
 server residence duration. The server validates parameter names and supported
 values. Inappropriate controls for embedding/Decision modes fail explicitly.
+See [thinking, effort and token budgets](thinking-controls.md#use-thinking-controls)
+for CLI, interactive, Ollama API and OpenAI API examples.
 `[display] hide_thinking = true` hides reasoning by default for completion
 models. `--hide-thinking` and `--show-thinking` override that preference for a
 run; it has no effect on embedding/Decision modes. It changes display only,
@@ -436,6 +460,7 @@ Input history is stored under `$XDG_STATE_HOME/tllama/history/` (normally
 and model name. Scope directories are private (`0700`), files use `0600`.
 Inputs can contain sensitive text. Set `[history] enabled = false` in the
 client config or use `run --no-history` to keep input history in memory only.
+Use `run --history` to override a disabled client preference.
 `run --clear-history` removes saved inputs for the selected server/model before
 opening the REPL; combine with `--no-history` to clear without retaining new
 inputs. Input history does not restore conversation messages or runtime settings.
@@ -461,6 +486,7 @@ messages go to stderr, including when `--json` is selected.
   model/server defaults. `/show system` shows the session system override, or
   null when the model/server supplies it.
 - `/set parameter NAME JSON`: update a request option for future turns.
+- `/set verbose` and `/set quiet`: enable or disable request timing statistics.
 - `/set system TEXT`: replace the session system prompt and forget prior turns.
 - `/set think VALUE`, `/set format json|SCHEMA|off`, `/set keep_alive VALUE`:
   update the corresponding session controls. Format off removes the override.
@@ -578,6 +604,9 @@ Incomplete, failed or cancelled replies have no completed-request summary.
 
 ## Copy model definitions
 
+Use `--mmproj NAME` or `--draft NAME` to attach or replace a registered
+projector or draft helper on the copied definition.
+
 `tllama cp SOURCE DESTINATION` uses `POST /api/copy` with source/destination
 names from the model list. It copies TOML text, preserving comments and shared
 repository weight/projector references. No worker loads and no weights are
@@ -639,6 +668,8 @@ writer entering during apply. Ctrl+C reports partial progress, and retry starts
 from a new inventory. This command has no HTTP endpoint or client equivalent.
 
 ## Create and import models
+
+Use `--file PATH` (or `-f PATH`) to select the client-side TOML definition.
 
 ```sh
 tllama create MODEL -f model.toml
