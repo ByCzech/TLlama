@@ -5,6 +5,24 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 1.7.0
+
+- Accept native `b13368-e9b506b2f2` for generation and embeddings. The Debian
+  package recommends the `1.2.0~dev+b13368.2-2` native set or newer. See the
+  [runtime integration record](docs/runtime-audit-120.md) for backend overrides
+  and the discovery, Decision, and hardware qualification status.
+- Download Hugging Face GGUF shards as one model, report the active shard and
+  the total size when known, and register the shared model basename.
+- Pass the optional `options.reasoning_budget_tokens` to the native chat
+  request. Omitted values use the native default for that request. See
+  [thinking controls](docs/thinking-controls.md) for defaults and limits.
+- Add `[engine].args` and opt-in `[engine].inherit_llama_args` for local model
+  workers. See [daemon configuration](docs/daemon.md).
+- Allow client-only Debian installations without the native engine. The
+  daemon reports an unavailable engine when a request requires local inference.
+- Point users to detailed subcommand help and expand the client and daemon
+  manual pages.
+
 ## 1.6.6 — 2026-11-28
 
 - Advertise `thinking` in `/api/show` for models with a qualified thinking

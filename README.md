@@ -100,7 +100,13 @@ compatible templates with `{% generation %}` blocks.
 Version 1.6.6 adds the `thinking` capability to `/api/show` for qualified
 templates such as Inkling 2 Mini, including configurations with a projector.
 
-Upgrading from 1.4.1 through 1.6.6 needs no repository conversion or cache reset. Older
+Version 1.7.0 accepts the llama.cpp 1.2.0-based native runtime
+`b13368-e9b506b2f2` for generation and embeddings, improves sharded GGUF pulls,
+and adds request reasoning budgets and worker argument configuration.
+See the [changelog](CHANGELOG.md#170) and the
+[runtime integration record](docs/runtime-audit-120.md).
+
+Upgrading from 1.4.1 or later to 1.7.0 needs no repository conversion or cache reset. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)
 with all writers stopped. See the [changelog](CHANGELOG.md) for migration,
 coordination requirements and other release changes.
