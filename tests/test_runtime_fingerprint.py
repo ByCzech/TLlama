@@ -162,7 +162,7 @@ async def test_reviewed_identity_does_not_bypass_live_protocol_checks(factory, m
 
 
 @pytest.mark.parametrize('mode', MODES[2:])
-@pytest.mark.parametrize('observed', ['b11552-ec2797836f', 'b11552-d1570abd3d'])
+@pytest.mark.parametrize('observed', ['b11552-ec2797836f', 'b11552-d1570abd3d', 'b13368-e9b506b2f2'])
 def test_general_runtime_evidence_does_not_admit_an_unaudited_decision_build(mode, observed):
     assert observed in SUPPORTED_RUNTIME_FINGERPRINTS
     with pytest.raises(RuntimeFingerprintMismatch):
@@ -171,12 +171,13 @@ def test_general_runtime_evidence_does_not_admit_an_unaudited_decision_build(mod
 
 
 @pytest.mark.parametrize('factory', ['tcp'], indirect=True)
+@pytest.mark.parametrize('mode', ['generation', 'embedding'])
 @pytest.mark.parametrize('observed', [
     'b12359-c0819bbbae', 'b12359-e148b6dbe6', 'b12359-924e776a15',
-    'b12359-2e8332459a', 'b12774-c29915854a', 'b12774-6f45615ca8',
+    'b12359-2e8332459a', 'b12774-c29915854a', 'b12774-6f45615ca8', 'b13368-e9b506b2f2',
 ])
-async def test_exact_memory_api_is_used_without_certifying_legacy_logs(factory, payload, observed):
-    worker, root = factory(version_policy='strict', memory_source='native',
+async def test_exact_memory_api_is_used_without_certifying_legacy_logs(factory, payload, observed, mode):
+    worker, root = factory(embedding=mode == 'embedding', version_policy='strict', memory_source='native',
                            environment={'STUB_BUILD': observed})
     payload['runtime_fingerprint'] = observed
     (root / 'memory-report').write_text(json.dumps(payload))
@@ -192,7 +193,8 @@ async def test_exact_memory_api_is_used_without_certifying_legacy_logs(factory, 
 
 @pytest.mark.parametrize('observed', ['b12359-16c265ed33', 'b12359-2e4a8f8004',
                                       'b12359-924e776a16', 'b12359-2e8332459b', 'b12359-*',
-                                      'b12774-1715275226', 'b12774-4840676ee7', 'b12774-c29915854b'])
+                                      'b12774-1715275226', 'b12774-4840676ee7', 'b12774-c29915854b',
+                                      'b13368-016a30c0c6', 'b13368-e9b506b2f3'])
 @pytest.mark.parametrize('mode', MODES)
 def test_rewritten_preparation_and_unreviewed_same_number_builds_are_not_admitted(mode, observed):
     with pytest.raises(RuntimeFingerprintMismatch):
