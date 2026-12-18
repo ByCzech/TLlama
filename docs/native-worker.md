@@ -84,12 +84,11 @@ for which the native parser uses the last occurrence. The native parser can
 accumulate repeatable options. Use extra arguments for flags outside the
 TLlama-managed worker settings. Discovery probes use their own argument list.
 
-The default native fingerprint is `b12774-6f45615ca8`. Additional audited builds
-are listed in `worker_config.SUPPORTED_RUNTIME_FINGERPRINTS`. New builds require
-confirming protocol/CLI compatibility under the configured version policy.
-Current feature and hardware audit boundaries are in
-[runtime-audit-110.md](runtime-audit-110.md). Decision has its own audit set.
-An executable alone is not proof of usable kernels on every discovered device.
+The default generation and embedding fingerprint is `b13368-e9b506b2f2`.
+`worker_config.SUPPORTED_RUNTIME_FINGERPRINTS` also accepts previous builds.
+See the [runtime integration and qualification record](runtime-audit-120.md)
+for the native package identity and verification status. Device inventory,
+Decision, and load-log telemetry have separate audit lists.
 
 ## Lifecycle and transport
 

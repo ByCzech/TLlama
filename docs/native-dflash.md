@@ -20,11 +20,13 @@ then edit the destination's runtime table to select the strategy. The copy
 operation does not silently enable speculation. Local composite imports use
 `[draft].from` through `create`, exactly like projector imports.
 
-Only one strategy is selected: `none`, embedded `draft-mtp`, or external
-`draft-dflash`. DFlash and DFlash2 exports both report architecture `dflash`;
-their tensor formats are handled by the native loader, not an invented
-`draft-dflash2` setting. Use separate virtual main definitions to choose between
-two draft artifacts while sharing the same target weights.
+TLlama accepts `none`, `draft-mtp`, or external `draft-dflash` as managed
+strategies. Earlier native builds handled supported exports reporting the
+`dflash` architecture through `draft-dflash`. The `b13368-e9b506b2f2` native
+build exposes a separate `--spec-type draft-dflash2` for compatible pairs.
+Using that flag as a managed per-model or per-request setting requires
+separate TLlama support and qualification. Use separate virtual main
+definitions to attach different drafts while sharing the same target weights.
 
 | Effective setting | Native launch |
 | --- | --- |
