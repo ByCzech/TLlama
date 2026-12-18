@@ -65,6 +65,7 @@ original build identities and evidence.
 
 ## Qualification and release records
 
+- [Native llama.cpp 1.2.0 integration and qualification](docs/runtime-audit-120.md).
 - [Native llama.cpp 1.1.0 audit](docs/runtime-audit-110.md).
 - [Native Inkling b12359.4 and b12359.3 audits](docs/runtime-audit-inkling2-mini.md).
 - [Previous native b12359.2 audit](docs/runtime-audit-100-backports.md).

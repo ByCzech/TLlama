@@ -7,18 +7,17 @@ source installation and [hardware](hardware.md) for selecting a backend.
 
 ## Debian packages
 
-TLlama 1.6.6 is prepared as Python wheel/source archives and separate Debian
-application/documentation packages (`1.6.6-1`). The maintainer's APT archive
+TLlama 1.7.0 uses Python wheel/source archives and separate Debian
+application/documentation packages (`1.7.0-1`). The maintainer's APT archive
 supplies published Debian releases. See the [changelog](../CHANGELOG.md) for
 changes and upgrade notes. Application and native runtime versions are
 independent.
 
-The recommended native set is `1.1.0~dev+b12774.2-1`, using
-`b12774-6f45615ca8`. The [Inkling recipe](inkling2-mini.md) documents the
-native Vulkan defaults, overrides and earlier reviewed Inkling builds.
-TLlama 1.6.6 retains the native package floor `1.0.0~dev+b12359.1-1` and
-requires `python3-gguf (>= 0.19.0)`. See the
-[current runtime audit](runtime-audit-110.md).
+The Debian package recommends native set `1.2.0~dev+b13368.2-2` or newer.
+The exact native fingerprint for that set is `b13368-e9b506b2f2`.
+See the [runtime integration and qualification record](runtime-audit-120.md)
+and the [Inkling recipe](inkling2-mini.md) for backend defaults and overrides.
+TLlama requires `python3-gguf (>= 0.19.0)`.
 The native project has modular Debian packaging:
 
 | Package | Purpose |
@@ -71,8 +70,11 @@ sudo apt install tllama
 sudo apt install tllama-server-backend-vulkan
 ```
 
-The `tllama` application depends on the separate `tllama-server` runtime.
-It installs `/etc/tllama/server.toml` and the `tllamad` systemd service, using
+To use the client with a remote daemon, install with
+`apt install --no-install-recommends tllama`.
+A local daemon needs `tllama-server` or the configured engine executable
+when a request requires inference. The `tllama` package installs
+`/etc/tllama/server.toml` and the `tllamad` systemd service, using
 the `tllama` service account. See the [Debian package notes](../debian/README.Debian)
 for service behavior, permissions and local-unit upgrades.
 

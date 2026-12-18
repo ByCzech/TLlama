@@ -1,8 +1,10 @@
 # Inkling 2 Mini: TLlama recipe
 
-Use TLlama 1.6.6 with matching native core/backend packages
-**`1.1.0~dev+b12774.2-1`**, fingerprint **`b12774-6f45615ca8`**.
-The reviewed `1.1.0~dev+b12774.1-1` (`b12774-c29915854a`),
+For TLlama 1.7.0, use matching native core/backend packages
+**`1.2.0~dev+b13368.2-2`**, fingerprint **`b13368-e9b506b2f2`**.
+See the [qualification record](runtime-audit-120.md) for the new build.
+The earlier `1.1.0~dev+b12774.2-1` (`b12774-6f45615ca8`),
+`1.1.0~dev+b12774.1-1` (`b12774-c29915854a`),
 `1.0.0~dev+b12359.4-1` (`b12359-2e8332459a`) and
 `1.0.0~dev+b12359.3-1` (`b12359-924e776a15`) builds also load this recipe.
 Older reviewed runtimes remain supported for existing models, but cannot load
@@ -15,10 +17,11 @@ Inkling through this recipe. Verify the installed executable:
 
 ## Vulkan profile and overrides
 
-With `b12774-6f45615ca8` the Vulkan backend selects the `all-v3` profile by
-default where the graph and device support it. Inkling decode views and
-short-convolution history scheduling default to on for layers assigned to
-Vulkan, subject to their decode and state constraints. Configure the overrides
+With `b13368-e9b506b2f2` and `b12774-6f45615ca8` the Vulkan backend selects
+the `all-v3` profile by default where the graph and device support it.
+Inkling decode views and short-convolution history scheduling default to on
+for layers assigned to Vulkan, subject to their decode and state constraints.
+Configure the overrides
 in the environment before starting the daemon. Its workers inherit them.
 
 | Variable | Default | Disable |
@@ -79,8 +82,9 @@ counts as present. See the
 [1.6.3 recipe](https://github.com/ByCzech/TLlama/blob/v1.6.3/docs/inkling2-mini.md#opt-in-vulkan-fusions-on-110)
 for its opt-in profile.
 
-For A/B comparisons use the same native fingerprint, model, context, KV
-types and sampling.
+The `b13368-e9b506b2f2` build also has general Vulkan optimizations with
+[separate overrides](runtime-audit-120.md#backend-overrides). For A/B comparisons
+use the same native fingerprint, model, context, KV types and sampling.
 
 ## Weights and definition
 
