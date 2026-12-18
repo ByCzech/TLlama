@@ -1,3 +1,15 @@
+tllama (1.7.0-1) unstable; urgency=medium
+
+  * Recommend tllama-server 1.2.0~dev+b13368.2-2 or newer for local inference.
+    Client-only installations can omit the native runtime.
+  * Accept native build b13368-e9b506b2f2 for generation and embeddings.
+  * Show sharded GGUF download progress and register the shared model name.
+  * Add chat reasoning budgets, worker arguments and optional LLAMA_ARG_*
+    inheritance.
+  * Improve CLI help and update both installed manual pages.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Fri, 18 Dec 2026 15:50:00 +0100
+
 tllama (1.6.6-1) unstable; urgency=medium
 
   * Advertise thinking in /api/show for qualified chat templates, including
