@@ -60,13 +60,39 @@ or an explicit request `num_keep`. The matching environment setting is
 `TLLAMA_RUNTIME_CONTEXT_SHIFT=true`. Explicit `num_predict=-2` disables shifting
 for that worker, so native -1 stops at context capacity instead of rejecting -2.
 
-When an explicit `num_keep` is supplied, oversized text generate prompts preserve
-the requested initial prefix (including an automatically added BOS) and recent
-tail. Chat uses the loaded native template and tokenizer, removes complete oldest
-user turns with their assistant/tool exchanges, and retains system messages and
-the latest turn. An oversized latest turn/system returns 400. FIM prompts retain
-their existing nontruncating delimiter/recipe protection. Native shifting during
-generation uses the request's `n_keep` count.
+Input trimming and context shifting during generation are distinct.
+For both `/api/chat` and `/api/generate`, the optional top-level `truncate`
+is a strict boolean:
+
+| `truncate` | Input policy |
+| --- | --- |
+| `true` | Trim an oversized input where the input mode supports it. |
+| `false` | Refuse an oversized input with HTTP 400 before inference, even with `options.num_keep`. |
+| Omitted or `null` | Preserve the existing policy: explicit `num_keep` enables input trimming; otherwise leave input handling to the existing native path. |
+
+The limit is the worker's effective context **per slot**; input must leave room
+for at least one generated token. Oversized text generate prompts preserve the
+requested initial prefix (zero ordinary prefix tokens by default if
+`truncate=true` without `num_keep`), its automatically added BOS and recent
+tail. Explicit truncation also retains a template-supplied initial BOS.
+Chat (including generate adapted to native chat) uses the loaded native template
+and tokenizer, removes complete oldest user turns with their assistant/tool
+exchanges, and retains system messages and the latest turn. An oversized latest
+turn/system returns 400. For requests containing images, use the native
+`/v1/chat/completions/input_tokens` count, including media tokens, when checking
+input size. If that endpoint is unavailable, the explicit checked path returns
+HTTP 501 rather than guessing; malformed counters are worker protocol errors.
+FIM prompts always retain their nontruncating delimiter/recipe protection.
+
+For example, to reject too-long input rather than drop old turns:
+
+```json
+{"model":"local-model","messages":[{"role":"user","content":"Hello"}],"truncate":false}
+```
+
+`truncate` alone never changes launch identity or enables/disables shifting.
+Native shifting during generation still uses the request's `n_keep` count and
+the runtime policy above. Top-level `shift` is not integrated yet.
 
 The pinned native runtime does not support shifting with a projector; explicit
 `num_keep` is rejected for those workers instead of silently ignored. Other

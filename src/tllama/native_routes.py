@@ -22,7 +22,8 @@ from tllama.native_api import (NativeAPI, ReplyContext, ollama_response, openai_
 from tllama.native_config import _plain
 from tllama.native_disconnect import inference_until_disconnect
 from tllama.ollama_options import ollama_runtime_overrides
-from tllama.ollama_context import prepare_ollama_context, truncate_completion
+from tllama.ollama_context import (effective_slot_context, prepare_ollama_context,
+                                   reject_oversized_input, truncate_completion)
 from tllama.native_fim import prepare_fim, prepare_fim_completion, validate_fim_input
 from tllama.native_tool_input import tool_options
 from tllama.native_requests import (NativeRequest, prepare_ollama_chat, prepare_openai_chat,
@@ -181,14 +182,18 @@ async def _completion_request(request, lease, metadata) -> NativeRequest:
     # Preserve the former completion tokenizer's initial duplicate-BOS rule.
     if bos and prompt.startswith(bos) and len(tokens) > 1 and tokens[0] == tokens[1]:
         tokens = tokens[1:]
-    if "num_keep" in request.options:
-        context = (lease.worker.props or {}).get("default_generation_settings", {}).get("n_ctx")
-        if type(context) is not int or context < 1:
-            raise WorkerProtocolError("num_keep requires the effective native context")
+    if request.truncate is not None or "num_keep" in request.options:
+        context = effective_slot_context(lease.worker)
         if len(tokens) >= context:
+            if request.truncate is False:
+                reject_oversized_input(len(tokens), context)
             raw = await lease.worker.tokenize(prompt, add_special=False)
             add_bos = bool(raw and len(tokens) > len(raw) and tokens[-len(raw):] == raw)
-            tokens = truncate_completion(tokens, context, request.options["num_keep"], add_bos=add_bos)
+            # When explicitly opting into truncation, keep a template-supplied
+            # BOS as well, even with no requested ordinary prefix tokens.
+            if request.truncate is True and bos and prompt.startswith(bos):
+                add_bos = add_bos or bool(raw and tokens and raw[0] == tokens[0])
+            tokens = truncate_completion(tokens, context, request.options.get("num_keep", 0), add_bos=add_bos)
     body["prompt"] = tokens  # Native mixed token input does not add another BOS.
     return replace(prepared, payload=body)
 
@@ -268,7 +273,7 @@ async def _serve_native(manager, request, *, api, kind, reply=None, chat_builder
             builder = chat_builder or (prepare_ollama_chat if api == "ollama" else prepare_openai_chat)
             prepared = builder(request, resolved=lease.resolved, metadata_info=metadata, normalized_messages=normalized)
         if api == "ollama":
-            prepared = await prepare_ollama_context(prepared, lease)
+            prepared = await prepare_ollama_context(prepared, lease, truncate=request.truncate)
         phase = "inference"
         if count_tokens:
             return {"input_tokens": await lease.worker.count_chat_tokens(prepared.body())}

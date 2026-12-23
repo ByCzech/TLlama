@@ -874,6 +874,15 @@ async def handle(reader, writer):
                 mark('started', 'chat-count')
                 await reader.read()
                 mark('cancelled', 'chat-count')
+            elif count_mode == 'context':
+                # Synthetic media costs deliberately exceed the slot context;
+                # a text-only render cannot discover them.
+                count = 1
+                for message in body['messages']:
+                    content = message['content']
+                    count += len(content) if isinstance(content, str) else sum(
+                        2100 if part['type'] == 'image_url' else len(part['text']) for part in content)
+                await json_response(writer, {'object': 'response.input_tokens', 'input_tokens': count})
             else:
                 await json_response(writer, {'object': 'response.input_tokens',
                                              'input_tokens': True if count_mode == 'invalid' else 37})

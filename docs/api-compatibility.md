@@ -201,9 +201,10 @@ See [native-public-api.md](native-public-api.md) and
 
 A nonempty generate `suffix` selects [FIM](native-fim.md). Ordinary token-history
 `context` input is unsupported. Enabled `logprobs`, `top_logprobs` and
-`_debug_render_only`, and explicit Ollama top-level `truncate`/`shift`, are
-refused until integrated. Accepted runner options and reload semantics are in
-[ollama-options.md](ollama-options.md). `num_predict=0` retains native behavior,
+`_debug_render_only`, and explicit Ollama top-level `shift`, are refused
+until integrated. Top-level `truncate` controls input trimming without
+changing worker configuration. Accepted runner options, context policy and
+reload semantics are in [ollama-options.md](ollama-options.md). `num_predict=0` retains native behavior,
 including its current one-token result; it is not a no-inference sentinel.
 
 ## Runner and model management

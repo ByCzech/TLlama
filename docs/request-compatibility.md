@@ -71,12 +71,15 @@ or generating; they are not silently discarded. False/null flags and zero
 `top_logprobs` remain compatible with clients sending disabled defaults.
 Boolean controls are strict, and `top_logprobs` must be an integer from 0 to 20.
 
-Ollama chat/generate also reject explicit top-level `truncate` and `shift`
-booleans until their public policy is integrated. Null/omitted values leave
-the existing `num_keep` and runtime `context_shift` contract unchanged; see
-[ollama-options.md](ollama-options.md). These refusals do not emulate a native
-feature or alter the accepted upstream `num_predict=0` behavior. Other unknown
-SDK annotations retain the existing permissive schema behavior.
+Ollama chat/generate accept the top-level strict boolean `truncate` for
+input context handling. True permits trimming, false rejects oversized input
+before generation even with `options.num_keep`, and null/omitted preserves
+the existing policy (FIM always refuses oversized input). See
+[ollama-options.md](ollama-options.md) for mode-specific behavior. Explicit
+top-level `shift` still returns HTTP 400; null/omitted leaves the existing
+runtime `context_shift` and `num_keep` contract unchanged. These controls do
+not alter the accepted upstream `num_predict=0` behavior. Other unknown SDK
+annotations retain the existing permissive schema behavior.
 
 ## Offline model information
 
