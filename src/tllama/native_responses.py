@@ -1,0 +1,200 @@
+"""Stateless Responses item adaptation over the shared native chat contract."""
+
+from dataclasses import dataclass
+import time
+from uuid import uuid4
+
+from tllama.schemas.openai import ChatCompletionRequest
+from tllama.worker import WorkerProtocolError
+
+
+def _check_keys(value, allowed, label):
+    unknown = value.keys() - set(allowed)
+    if unknown:
+        raise ValueError(f'{label} has unsupported fields: {", ".join(sorted(unknown))}')
+
+
+def _string(value, label, *, nonempty=False):
+    if not isinstance(value, str) or nonempty and not value:
+        raise ValueError(f'{label} must be a {"nonempty " if nonempty else ""}string')
+    return value
+
+
+def _message(item):
+    _check_keys(item, {'type', 'id', 'status', 'role', 'content', 'phase'}, 'Responses message')
+    role = item.get('role')
+    if role not in ('user', 'assistant', 'system', 'developer'):
+        raise ValueError('Responses message role must be user, assistant, system or developer')
+    if item.get('status') not in (None, 'completed'):
+        raise ValueError('Only completed message history can be replayed')
+    if item.get('phase') not in (None, 'final_answer', 'commentary'):
+        raise ValueError('Unsupported Responses message phase')
+    content = item.get('content')
+    if isinstance(content, str):
+        return {'role': role, 'content': content}
+    if not isinstance(content, list) or not content:
+        raise ValueError('Responses message needs text or nonempty content parts')
+    parts = []
+    for part in content:
+        if not isinstance(part, dict):
+            raise ValueError('Responses content part must be an object')
+        kind = part.get('type')
+        if kind == 'input_text':
+            _check_keys(part, {'type', 'text'}, 'input_text')
+            parts.append({'type': 'text', 'text': _string(part.get('text'), 'input_text.text')})
+        elif kind == 'output_text' and role == 'assistant':
+            _check_keys(part, {'type', 'text', 'annotations', 'logprobs'}, 'output_text')
+            if part.get('annotations') or part.get('logprobs'):
+                raise ValueError('Annotated/logprob output history is not integrated')
+            parts.append({'type': 'text', 'text': _string(part.get('text'), 'output_text.text')})
+        elif kind == 'input_image' and role == 'user':
+            _check_keys(part, {'type', 'image_url', 'detail', 'file_id'}, 'input_image')
+            if part.get('file_id') is not None or part.get('detail') not in (None, 'auto'):
+                raise ValueError('Responses images require inline image_url with default detail')
+            parts.append({'type': 'image_url', 'image_url': {
+                'url': _string(part.get('image_url'), 'input_image.image_url')}})
+        else:
+            raise ValueError(f'Unsupported Responses content part: {kind!r}')
+    return {'role': role, 'content': parts}
+
+
+def _reasoning(item):
+    _check_keys(item, {'type', 'id', 'status', 'content', 'summary', 'encrypted_content'}, 'reasoning item')
+    if item.get('status') not in (None, 'completed'):
+        raise ValueError('Only completed reasoning history can be replayed')
+    if item.get('encrypted_content') is not None or item.get('summary'):
+        raise ValueError('Encrypted or summarized reasoning history is not integrated')
+    parts = item.get('content')
+    if not isinstance(parts, list) or not parts:
+        raise ValueError('Reasoning history requires explicit reasoning_text content')
+    texts = []
+    for part in parts:
+        if not isinstance(part, dict) or part.get('type') != 'reasoning_text':
+            raise ValueError('Reasoning history requires reasoning_text content')
+        _check_keys(part, {'type', 'text'}, 'reasoning_text')
+        texts.append(_string(part.get('text'), 'reasoning_text.text'))
+    return ''.join(texts)
+
+
+def _messages(request):
+    if isinstance(request.input, str):
+        items = [{'role': 'user', 'content': request.input}]
+    else:
+        items = request.input
+    if not items:
+        raise ValueError('Responses input must contain text or history items')
+    messages = []
+    if request.instructions is not None:
+        messages.append({'role': 'system', 'content': request.instructions})
+    pending_reasoning = None
+    for item in items:
+        kind = item.get('type', 'message')
+        if kind == 'reasoning':
+            if pending_reasoning is not None:
+                raise ValueError('Reasoning history must precede its assistant message')
+            pending_reasoning = _reasoning(item)
+            continue
+        if kind != 'message':
+            raise ValueError(f'Unsupported Responses input item: {kind!r}')
+        message = _message(item)
+        if pending_reasoning is not None:
+            if message['role'] != 'assistant':
+                raise ValueError('Reasoning history must precede its assistant message')
+            message['reasoning'] = pending_reasoning
+            pending_reasoning = None
+        messages.append(message)
+    if pending_reasoning is not None:
+        raise ValueError('Reasoning history must precede its assistant message')
+    return messages
+
+
+def _format(request):
+    value = request.text.format if request.text else None
+    if value is None:
+        return None
+    kind = value.get('type')
+    if kind in ('text', 'json_object'):
+        _check_keys(value, {'type'}, 'text.format')
+        return value
+    if kind == 'json_schema':
+        _check_keys(value, {'type', 'name', 'description', 'schema', 'strict'}, 'text.format')
+        _string(value.get('name'), 'text.format.name', nonempty=True)
+        if not isinstance(value.get('schema'), dict):
+            raise ValueError('text.format.schema must be an object')
+        if 'strict' in value and value['strict'] is not None and type(value['strict']) is not bool:
+            raise ValueError('text.format.strict must be a boolean or null')
+        if 'description' in value and value['description'] is not None:
+            _string(value['description'], 'text.format.description')
+        return {'type': 'json_schema', 'json_schema': {k: v for k, v in value.items()
+                                                        if k != 'type' and v is not None}}
+    raise ValueError('text.format must be text, json_object or json_schema')
+
+
+def chat_request(request):
+    return ChatCompletionRequest(
+        model=request.model, messages=_messages(request), stream=request.stream,
+        temperature=request.temperature, top_p=request.top_p, max_tokens=request.max_output_tokens,
+        reasoning=request.reasoning.model_dump(exclude_none=True) if request.reasoning else None,
+        response_format=_format(request),
+    )
+
+
+def _id(prefix):
+    return prefix + '_' + uuid4().hex
+
+
+def _text_part(text):
+    return {'type': 'output_text', 'text': text, 'annotations': [], 'logprobs': []}
+
+
+def _message_item(text, status):
+    return {'id': _id('msg'), 'type': 'message', 'role': 'assistant',
+            'status': status, 'content': [_text_part(text)]}
+
+
+def _reasoning_item(text, status):
+    return {'id': _id('rs'), 'type': 'reasoning', 'status': status, 'summary': [],
+            'content': [{'type': 'reasoning_text', 'text': text}]}
+
+
+def _usage(stats):
+    if any(n is None for n in (stats.input_tokens, stats.output_tokens, stats.total_tokens)):
+        return None
+    return {'input_tokens': stats.input_tokens, 'output_tokens': stats.output_tokens,
+            'total_tokens': stats.total_tokens,
+            'input_tokens_details': {'cached_tokens': stats.cached_tokens},
+            # Native chat currently has no authoritative separate reasoning count.
+            'output_tokens_details': {'reasoning_tokens': None}}
+
+
+@dataclass
+class ResponsesReply:
+    request: object
+
+    def envelope(self, context, *, status, output, usage=None, error=None):
+        request = self.request
+        return {'id': 'resp_' + context.completion_id.removeprefix('chatcmpl-'),
+                'object': 'response', 'created_at': context.created,
+                'completed_at': int(time.time()) if status == 'completed' else None,
+                'status': status, 'error': error,
+                'incomplete_details': {'reason': 'max_output_tokens'} if status == 'incomplete' else None,
+                'model': request.model, 'output': output, 'usage': usage,
+                'instructions': request.instructions, 'max_output_tokens': request.max_output_tokens,
+                'temperature': request.temperature, 'top_p': request.top_p,
+                'text': {'format': request.text.format if request.text and request.text.format else {'type': 'text'}},
+                'reasoning': request.reasoning.model_dump(exclude_none=True) if request.reasoning else None,
+                'store': False, 'background': False, 'previous_response_id': None,
+                'truncation': 'disabled', 'tools': request.tools or [],
+                'tool_choice': request.tool_choice or 'auto',
+                'parallel_tool_calls': request.parallel_tool_calls is not False,
+                'metadata': request.metadata or {}}
+
+    def result(self, result, context):
+        if result.tool_calls or result.finish_reason == 'tool_calls':
+            raise WorkerProtocolError('Native returned tool calls without Responses tools')
+        status = 'incomplete' if result.finish_reason == 'length' else 'completed'
+        output = []
+        if result.reasoning:
+            output.append(_reasoning_item(result.reasoning, status))
+        output.append(_message_item(result.content, status))
+        return self.envelope(context, status=status, output=output, usage=_usage(result.stats))

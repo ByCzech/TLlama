@@ -27,13 +27,22 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/v1/models` | Registered models in OpenAI list shape |
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
+| POST | `/v1/responses` | Stateless text, inline images, reasoning and structured output |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
 | POST | `/v1/audio/speech` | Text synthesis to a complete `audio/wav` response |
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
-`/v1/responses` is not implemented.
+`/v1/responses` accepts a string or a complete caller-owned history in
+`input`, optional `instructions`, inline images with default detail,
+`temperature`, `top_p`, `max_output_tokens`, `reasoning.effort` and
+`text.format` (text, json_object or json_schema). Its output contains typed
+message and local reasoning items; replay completed output items in the next
+request. Use `store=false` (also the TLlama default). No response retrieval,
+server-side conversation, hosted tools, encrypted reasoning, automatic
+truncation or background execution is provided. Usage is reported when
+available; unavailable cached/reasoning token breakdowns are null.
 
 `/v1/completions` accepts one string prompt, without chat rendering or
 reasoning extraction. A non-null `suffix` uses the same validated FIM recipe

@@ -2,6 +2,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from tllama.schemas.openai import ChatCompletionRequest, CompletionRequest
 from tllama.backend import model_manager
 from tllama.native_routes import serve_native
+from tllama.schemas.responses import ResponsesRequest
+from tllama.native_responses import ResponsesReply, chat_request
 from tllama.schemas.embeddings import OpenAIEmbeddingRequest
 from tllama.native_embeddings import embedding_response
 from tllama.schemas.decision import DecisionRequest
@@ -34,6 +36,16 @@ async def retrieve_model_openai(model: str):
 @router.post("/completions")
 async def completions(request: CompletionRequest, http_request: Request):
     return await serve_native(model_manager, request, api="openai", kind="completion", http_request=http_request)
+
+
+@router.post("/responses")
+async def responses(request: ResponsesRequest, http_request: Request):
+    try:
+        chat = chat_request(request)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return await serve_native(model_manager, chat, api="openai", http_request=http_request,
+                              reply=ResponsesReply(request))
 
 
 @router.post("/chat/completions")

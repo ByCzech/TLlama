@@ -14,7 +14,7 @@ These clients do not download missing models or require an Ollama daemon.
 The `tllama` import alias below refers to the third-party `ollama` client
 library, not a Python inference binding. The host must point to TLlama.
 Use **Chat Completions** for chat, or `/v1/completions` for single literal
-text prompts and FIM with `suffix`. `/v1/responses` is not implemented. The nonempty `api_key="tllama"` is an SDK
+text prompts and FIM with `suffix`, or stateless Responses for caller-owned history. The nonempty `api_key="tllama"` is an SDK
 placeholder, not TLlama public authentication. For a proxy requiring a real
 credential, configure that credential and its URL instead.
 
@@ -502,7 +502,8 @@ if (!finished) throw new Error('Incomplete chat stream: missing finish_reason');
 console.log();
 ```
 
-Use the SDK's Chat Completions methods, not its default Responses tutorial.
+For stateless Responses, send the complete input history with `store: false`;
+server-side response IDs cannot be used to continue a conversation.
 The final-answer text and any reasoning extension are separate; see
 [public API behavior](native-public-api.md). The SDK examples above run in Node;
 the fetch examples below also fit a browser without an SDK-specific browser option.

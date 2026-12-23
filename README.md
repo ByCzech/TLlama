@@ -320,7 +320,7 @@ a generation endpoint does not automatically work on every GGUF architecture.
 Image requests require the configured projector and live runtime support.
 File audio uses `/v1/audio/transcriptions` for transcription and
 `/v1/audio/speech` for synthesis. Text completion and FIM use `/v1/completions`.
-`/v1/responses`,
+Stateless `/v1/responses` supports text, inline images and structured output;
 full Ollama parity and REPL conversation
 persistence remain separate work. Native TOML create is not an Ollama
 Modelfile parser or a full implementation of Ollama's structured create body.

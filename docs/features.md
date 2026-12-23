@@ -314,8 +314,8 @@ These are useful shared capabilities, not all exclusive to TLlama. Text
 generation workers support a configurable number of parallel inference slots,
 with one slot by default and queued requests above capacity. File audio uses `/v1/audio/transcriptions`
 and `/v1/audio/speech`. Single text completions and FIM use `/v1/completions`.
-`/v1/responses`
-and full Ollama compatibility remain separate work. The [API guide](api-compatibility.md)
+Stateless `/v1/responses` uses the same generation workers;
+stateful Responses and full Ollama compatibility remain separate work. The [API guide](api-compatibility.md)
 and [runtime audit](runtime-audit-070.md) specify the actual surface and tested scope.
 
 ## Model storage and process ownership

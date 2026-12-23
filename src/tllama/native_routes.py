@@ -193,15 +193,15 @@ async def _completion_request(request, lease, metadata) -> NativeRequest:
     return replace(prepared, payload=body)
 
 
-async def serve_native(manager, request, *, api, kind="chat", http_request=None):
+async def serve_native(manager, request, *, api, kind="chat", http_request=None, reply=None):
     if http_request is None:
-        return await _serve_native(manager, request, api=api, kind=kind)
+        return await _serve_native(manager, request, api=api, kind=kind, reply=reply)
 
     response = None
 
     async def prepare():
         nonlocal response
-        response = await _serve_native(manager, request, api=api, kind=kind)
+        response = await _serve_native(manager, request, api=api, kind=kind, reply=reply)
         return response
 
     try:
@@ -214,7 +214,7 @@ async def serve_native(manager, request, *, api, kind="chat", http_request=None)
         raise
 
 
-async def _serve_native(manager, request, *, api, kind):
+async def _serve_native(manager, request, *, api, kind, reply=None):
     stack, transferred = AsyncExitStack(), False
     phase = "prepare"
     try:
@@ -273,6 +273,8 @@ async def _serve_native(manager, request, *, api, kind):
         phase = "inference"
         if not request.stream:
             result = await native.result()
+            if reply is not None:
+                return reply.result(result, context)
             if api == "ollama":
                 return ollama_response(result, context, kind=kind)
             return (openai_text_response if kind == "completion" else openai_response)(result, context)
