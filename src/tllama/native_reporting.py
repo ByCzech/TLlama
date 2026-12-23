@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 
+from tllama.drm_residency import inference_residency
 from tllama.helpers.runner import RUNNER
 from tllama.native_memory import buffer_location
 from tllama.ps_memory import inference_memory
@@ -219,7 +220,7 @@ def public_memory(telemetry):
     return memory
 
 
-def ollama_processes(generations, *, detailed=False):
+def ollama_processes(generations, *, detailed=False, residency=None):
     models = []
     for entry in generations:
         metadata = entry['metadata']
@@ -229,6 +230,9 @@ def ollama_processes(generations, *, detailed=False):
             size, size_vram = compatibility['size'], compatibility['size_vram']
             memory['ollama_compatibility'] = compatibility
             memory['inference'] = inference_memory(memory)
+            report = (residency or {}).get(entry['pid'])
+            if report is not None:
+                memory['residency'] = {**report, 'inference': inference_residency(memory['inference'], report)}
         else:
             size, size_vram = entry['memory_sizes']
         family = metadata.get('arch', 'unknown')

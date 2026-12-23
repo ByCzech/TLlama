@@ -16,6 +16,7 @@ from tllama.helpers.show_diagnostics import chat_diagnostics
 from tllama.helpers.thinking import thinking_profile
 from tllama.helpers.tool_capability import template_accepts_tools
 from tllama.native_routes import serve_native
+from tllama.drm_residency import observe_workers
 from tllama.native_reporting import ollama_processes
 from tllama.errors import ollama_stream_error_line
 from tllama.embedding_contract import embedding_capable
@@ -217,7 +218,9 @@ async def show_model_info(request: ShowRequest):
 
 @router.get("/ps")
 async def list_running_models(detailed: bool = False):
-    return ollama_processes(model_manager.native_reporting_snapshot(detailed=detailed), detailed=detailed)
+    snapshot = model_manager.native_reporting_snapshot(detailed=detailed)
+    residency = await asyncio.to_thread(observe_workers, snapshot) if detailed else None
+    return ollama_processes(snapshot, detailed=detailed, residency=residency)
 
 
 @router.post("/pull")
