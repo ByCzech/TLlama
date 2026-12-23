@@ -616,19 +616,83 @@ class NativeWorker:
         async with self._response("/v1/embeddings", body) as response:
             return await self._json_body(response)
 
-    async def transcribe(self, fields: Mapping[str, str], wav: bytes) -> str:
+    def require_audio_input(self):
         self._require_mode(embedding=False)
         modalities = (self.props or {}).get('modalities')
         if not isinstance(modalities, dict) or modalities.get('audio') is not True:
             raise WorkerRequestError(400, 'This model does not support audio input')
-        data = {**fields, 'model': self.spec.alias, 'response_format': 'json', 'stream': 'false'}
+
+    @asynccontextmanager
+    async def _transcription_response(self, fields, wav, *, stream):
+        self.require_audio_input()
+        data = {**fields, 'model': self.spec.alias, 'response_format': 'json',
+                'stream': 'true' if stream else 'false'}
         files = {'file': ('audio.wav', wav, 'audio/wav')}
         async with self._response('/v1/audio/transcriptions', data=data, files=files) as response:
+            yield response
+
+    async def transcribe(self, fields: Mapping[str, str], wav: bytes) -> str:
+        async with self._transcription_response(fields, wav, stream=False) as response:
             reply = await self._json_body(response)
         text = reply.get('text')
         if not isinstance(text, str):
             raise WorkerProtocolError('Native transcription lacks a text result')
         return text
+
+    @asynccontextmanager
+    async def transcription_stream(self, fields: Mapping[str, str], wav: bytes):
+        async with self._transcription_response(fields, wav, stream=True) as response:
+            events = self._transcription_events(response)
+            try:
+                yield events
+            finally:
+                await events.aclose()
+
+    async def _transcription_events(self, response):
+        size = 0
+        events = self._events(response, chat=False, terminal_type='transcript.text.done')
+        try:
+            async for event in events:
+                kind = event.get('type')
+                if kind == 'transcript.text.delta':
+                    delta = event.get('delta')
+                    if not isinstance(delta, str):
+                        raise WorkerProtocolError('Native transcription delta must be text')
+                    size += len(delta.encode('utf-8'))
+                    if size > _MAX_RESPONSE:
+                        raise WorkerProtocolError('Native transcription exceeded the text size limit')
+                    yield {'type': kind, 'delta': delta}
+                elif kind == 'transcript.text.done':
+                    text = event.get('text')
+                    if not isinstance(text, str):
+                        raise WorkerProtocolError('Native transcription terminal lacks a text result')
+                    # Reject invalid Unicode before the public response encodes it.
+                    text.encode('utf-8')
+                    result = {'type': kind, 'text': text}
+                    if 'usage' in event:
+                        result['usage'] = self._transcription_usage(event['usage'])
+                    yield result
+                else:
+                    raise WorkerProtocolError('Unexpected native transcription event')
+        finally:
+            await events.aclose()
+
+    @staticmethod
+    def _transcription_usage(usage):
+        keys = ('input_tokens', 'output_tokens', 'total_tokens')
+        if (not isinstance(usage, dict) or usage.get('type') != 'tokens'
+                or any(type(usage.get(key)) is not int or usage[key] < 0 for key in keys)
+                or usage['total_tokens'] != usage['input_tokens'] + usage['output_tokens']):
+            raise WorkerProtocolError('Invalid native transcription token usage')
+        result = {'type': 'tokens', **{key: usage[key] for key in keys}}
+        # Cached-token counts are a native extension, not audio/text breakdowns.
+        if 'input_tokens_details' in usage:
+            details = usage['input_tokens_details']
+            cached = details.get('cached_tokens') if isinstance(details, dict) else None
+            if type(cached) is not int or not 0 <= cached <= usage['input_tokens']:
+                raise WorkerProtocolError('Invalid native transcription cached-token usage')
+            result['input_tokens_details'] = {'cached_tokens': cached}
+        return result
 
     async def speech(self, payload: Mapping[str, Any]) -> tuple[bytes, str]:
         self._require_mode(embedding=False)
@@ -751,7 +815,7 @@ class NativeWorker:
             finally:
                 await events.aclose()
 
-    async def _events(self, response: httpx.Response, *, chat: bool) -> AsyncIterator[dict]:
+    async def _events(self, response: httpx.Response, *, chat: bool, terminal_type: str | None = None) -> AsyncIterator[dict]:
         if response.headers.get("content-type", "").split(";")[0].strip() != "text/event-stream":
             payload = await self._json_body(response)
             raise WorkerProtocolError(f"Expected native SSE, received JSON: {str(payload)[:1024]}")
@@ -766,6 +830,8 @@ class NativeWorker:
                 data.clear()
                 size = 0
                 if text == "[DONE]":
+                    if terminal_type is not None:
+                        raise WorkerProtocolError("Native stream ended without a complete terminal event")
                     if not chat:
                         raise WorkerProtocolError("Native completion stream used a chat terminal event")
                     terminal = True
@@ -778,7 +844,9 @@ class NativeWorker:
                     raise WorkerProtocolError("Native SSE data must be an object")
                 if "error" in payload:
                     raise WorkerRequestError(response.status_code, payload)
-                if not chat and payload.get("stop") is True:
+                if terminal_type is not None:
+                    terminal = payload.get("type") == terminal_type
+                elif not chat and payload.get("stop") is True:
                     terminal = True
                 yield payload
                 if terminal:

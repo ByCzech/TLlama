@@ -9,7 +9,8 @@ are independent of the separately packaged `tllama-server` native runtime.
 
 - Add file transcription and speech synthesis, followed by direct inline
   WAV audio input for Chat Completions and stateless Responses. The native
-  worker supplies actual media token counts and model capabilities.
+  worker supplies actual media token counts and model capabilities. File
+  transcription supports typed SSE with validated completion and cancellation.
 - Separate inference placement from Ollama-compatible memory sizes; display
   auxiliary host allocations, devices, optional Linux DRM residency and
   qualified GTT-spill estimates in `ps`. Indefinite residency displays forever.

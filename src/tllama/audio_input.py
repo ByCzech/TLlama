@@ -155,8 +155,8 @@ async def read_transcription(request):
             raise HTTPException(400, 'Transcription requires a model name')
         if fields.get('response_format', 'json') not in ('json', 'text'):
             raise HTTPException(400, 'Transcription response_format must be json or text')
-        if fields.get('stream', 'false') != 'false':
-            raise HTTPException(400, 'Transcription supports only non-streaming responses')
+        if fields.get('stream', 'false') not in ('true', 'false'):
+            raise HTTPException(400, 'Transcription stream must be true or false')
         if '\0' in fields.get('prompt', ''):
             raise HTTPException(400, 'Transcription prompt must not contain NUL')
         if 'temperature' in fields:

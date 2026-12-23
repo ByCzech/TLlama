@@ -134,7 +134,7 @@ async def test_transcription_rejects_bad_input_before_acquiring_worker(audio_wor
         files = [('model', (None, 'other')), ('model', (None, 'public')), ('file', ('a.wav', wav))]
         data = None
     elif variant == 'stream':
-        data['stream'] = 'true'
+        data['stream'] = 'maybe'
     elif variant == 'too-long':
         wav = wav_bytes(frames=60 * 16000 + 1)
     elif variant == 'too-large':
@@ -199,6 +199,139 @@ async def test_asr_disconnect_releases_lease_and_native_transport(audio_worker):
     with pytest.raises(ClientDisconnect):
         await asyncio.wait_for(response, 2)
     assert not worker._slot.locked() and launches[-1] is None
+    result = await transcribe(data={'model': 'public'}, files={'file': ('a.wav', wav_bytes())})
+    assert result.json() == {'text': 'next'}
+
+
+def asr_sse(*events):
+    return ''.join('data: ' + (event if isinstance(event, str) else json.dumps(event)) + '\n\n'
+                   for event in events)
+
+
+def asr_events(response):
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+
+
+@pytest.mark.parametrize('format', ['json', 'text'])
+async def test_asr_stream_typed_events_and_private_multipart(audio_worker, format):
+    worker, launches = audio_worker
+    seen = []
+    usage = {'type': 'tokens', 'input_tokens': 24, 'output_tokens': 3, 'total_tokens': 27,
+             'input_tokens_details': {'cached_tokens': 2}}
+    delta = {'type': 'transcript.text.delta', 'delta': 'Přepis'}
+    done = {'type': 'transcript.text.done', 'text': 'Přepis', 'usage': usage}
+
+    async def native(request):
+        seen.append(await request.aread())
+        assert request.url.path == '/v1/audio/transcriptions'
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'},
+                              text=':\n\n' + asr_sse({**delta, 'internal': 'private'}, done, '[DONE]'))
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    wav = wav_bytes()
+    result = await transcribe(data={'model': 'public', 'stream': 'true', 'response_format': format,
+                                    'language': 'cs', 'max_tokens': '42'},
+                              files={'file': ('ignore.wav', wav)})
+    assert result.status_code == 200 and result.headers['content-type'].startswith('text/event-stream')
+    assert asr_events(result) == [delta, done]
+    [body] = seen
+    assert wav in body and b'filename="audio.wav"' in body and b'ignore.wav' not in body
+    for field, value in {'model': 'private', 'response_format': 'json', 'stream': 'true',
+                         'language': 'cs', 'max_tokens': '42'}.items():
+        assert f'name="{field}"\r\n\r\n{value}\r\n'.encode() in body
+    assert launches == [('public', 'asr'), None] and not worker._slot.locked()
+
+
+async def test_asr_stream_done_without_delta(audio_worker):
+    worker, launches = audio_worker
+    done = {'type': 'transcript.text.done', 'text': ''}
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(
+        200, headers={'content-type': 'text/event-stream'}, text=asr_sse(done))),
+        base_url='http://native')
+    result = await transcribe(data={'model': 'public', 'stream': 'true'}, files={'file': ('a.wav', wav_bytes())})
+    assert asr_events(result) == [done] and launches[-1] is None
+    assert not worker._slot.locked()
+
+
+@pytest.mark.parametrize('terminal', [
+    [], ['[DONE]'], [{'type': 'transcript.text.delta', 'delta': 42}],
+    [{'type': 'transcript.text.done', 'text': None}],
+    [{'type': 'transcript.text.done', 'text': '\ud800'}],
+    [{'type': 'transcript.text.done', 'text': '', 'usage': {'type': 'tokens'}}],
+    [{'type': 'transcript.text.done', 'text': '', 'usage': {'type': 'tokens',
+      'input_tokens': 4, 'output_tokens': 2, 'total_tokens': 7}}],
+    [{'type': 'unknown', 'stop': True}],
+    ['not json'], [{'error': {'message': 'failed during transcription', 'code': 500}}],
+])
+async def test_asr_stream_requires_valid_typed_terminal(audio_worker, terminal):
+    worker, launches = audio_worker
+    delta = {'type': 'transcript.text.delta', 'delta': 'partial'}
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(
+        200, headers={'content-type': 'text/event-stream'}, text=asr_sse(delta, *terminal))),
+        base_url='http://native')
+    result = await transcribe(data={'model': 'public', 'stream': 'true'}, files={'file': ('a.wav', wav_bytes())})
+    events = asr_events(result)
+    assert result.status_code == 200 and len(events) == 2 and events[0] == delta
+    assert 'error' in events[1] and 'type' not in events[1]
+    assert launches[-1] is None and not worker._slot.locked()
+
+
+async def test_asr_stream_native_http_error(audio_worker):
+    worker, launches = audio_worker
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(
+        400, json={'error': {'message': 'invalid audio'}})), base_url='http://native')
+    result = await transcribe(data={'model': 'public', 'stream': 'true'}, files={'file': ('a.wav', wav_bytes())})
+    [error] = asr_events(result)
+    assert 'invalid audio' in error['error']['message'] and launches[-1] is None
+    assert not worker._slot.locked()
+
+
+async def test_asr_stream_capability_error_before_headers(audio_worker):
+    worker, launches = audio_worker
+    worker.props = {'modalities': {'audio': False}}
+    result = await transcribe(data={'model': 'text', 'stream': 'true'}, files={'file': ('a.wav', wav_bytes())})
+    assert result.status_code == 400
+    assert 'does not support audio input' in result.json()['error']['message']
+    assert launches == [('text', 'asr'), None]
+
+
+async def test_asr_stream_releases_worker_on_disconnect(audio_worker):
+    worker, launches = audio_worker
+    waiting, closed = asyncio.Event(), asyncio.Event()
+
+    class BlockingTranscript(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield asr_sse({'type': 'transcript.text.delta', 'delta': 'partial'}).encode()
+            waiting.set()
+            await asyncio.Future()
+
+        async def aclose(self):
+            closed.set()
+
+    async def native(request):
+        if b'name="stream"\r\n\r\ntrue' in await request.aread():
+            return httpx.Response(200, headers={'content-type': 'text/event-stream'}, stream=BlockingTranscript())
+        return httpx.Response(200, json={'text': 'next'})
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    request = httpx.Request('POST', 'http://test/v1/audio/transcriptions',
+                            data={'model': 'public', 'stream': 'true'}, files={'file': ('a.wav', wav_bytes())})
+    messages = asyncio.Queue()
+    await messages.put({'type': 'http.request', 'body': request.read()})
+    scope = {'type': 'http', 'method': 'POST', 'path': '/v1/audio/transcriptions',
+             'headers': [(key.lower(), value) for key, value in request.headers.raw]}
+    response = await transcription_response(Request(scope, messages.get), openai.model_manager)
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    task = asyncio.create_task(response(scope, messages.get, send))
+    await asyncio.wait_for(waiting.wait(), 2)
+    assert any(b'partial' in message.get('body', b'') for message in sent)
+    await messages.put({'type': 'http.disconnect'})
+    await asyncio.wait_for(task, 2)
+    assert closed.is_set() and launches[-1] is None and not worker._slot.locked()
     result = await transcribe(data={'model': 'public'}, files={'file': ('a.wav', wav_bytes())})
     assert result.json() == {'text': 'next'}
 

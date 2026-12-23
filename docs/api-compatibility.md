@@ -32,7 +32,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/v1/messages/count_tokens` | Count the prepared native chat input without generating output |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images/audio, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
-| POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` or plain text |
+| POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text`, plain text or typed SSE |
 | POST | `/v1/audio/speech` | Text synthesis to a complete WAV or raw PCM16 response |
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
@@ -165,9 +165,24 @@ limits generated tokens). Omitted sampling fields preserve native/model
 defaults. Prompt interpretation depends on the loaded model's ASR template.
 Use `response_format=json` (default, `{"text":"…"}`) or `response_format=text`
 (plain UTF-8 text); TLlama obtains the same native JSON transcription in both
-cases. Only `stream=false` is supported. Input is mono PCM16 WAV at 8–48 kHz,
-up to 60 seconds and a 6 MiB multipart body. Transcripts and supported
-languages depend on the loaded model.
+cases when `stream=false` (default). With `stream=true`, both response
+formats select an SSE response containing `transcript.text.delta` events
+with a `delta` string and one terminal `transcript.text.done` event
+containing the complete `text` and native token usage when provided:
+
+```bash
+curl -N -sS http://127.0.0.1:54800/v1/audio/transcriptions \
+  -F 'model=MODEL' -F 'file=@recording.wav' -F 'stream=true'
+```
+
+A successful stream ends with the typed done event, not a generic
+`[DONE]` marker. Native errors or an incomplete stream are reported as
+an SSE error object after headers; clients must not treat a partial
+transcript as complete. Disconnect cancels the request and releases the
+worker slot. Streaming concerns the output; the entire WAV input is
+validated before inference. Input is mono PCM16 WAV at 8–48 kHz, up to 60
+seconds and a 6 MiB multipart body. Transcripts and supported languages
+depend on the loaded model.
 
 ## File speech synthesis
 
@@ -184,7 +199,10 @@ native default. Optional `lang` is a TLlama extension forwarded to the model's
 native TTS language selector; supported languages remain model-specific.
 The request supports up to 4096 characters in `input` and a 32 KiB JSON
 body. It accepts `response_format=wav` (default) or `pcm`, `speed=1` and
-`stream=false`. The complete mono PCM16 WAV is validated before sending it.
+`stream=false`. Binary speech streaming is not exposed: the qualified native
+wire path does not distinguish a mid-stream synthesis error from a normal
+end of the binary response. The complete mono PCM16 WAV is validated before
+sending it.
 For `pcm`, TLlama returns native signed little-endian 16-bit samples with
 the actual sample rate (and channel count for interleaved multichannel
 audio) in the `audio/pcm` Content-Type parameters. No resampling or conversion is

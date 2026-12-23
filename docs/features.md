@@ -350,7 +350,7 @@ Polling does not load models, refresh TTL or hash weights. See the
 | Structured output | JSON/schema requests through the supported adapters and native sampler |
 | Function tools | OpenAI call IDs/deltas and Ollama argument objects; validated tool histories and results; functions remain caller-executed |
 | Image understanding | Inline images and a matching projector, with native capability checks and model-specific image-token controls |
-| Audio | Inline WAV input to Chat Completions/Responses; file transcription and complete WAV/PCM16 speech responses for capable models |
+| Audio | Inline WAV input to Chat Completions/Responses; file transcription with typed SSE or complete text and complete WAV/PCM16 speech responses for capable models |
 | Semantic embeddings | Modern/legacy Ollama and OpenAI routes; text/token inputs, declaration-aware reduced dimensions, float/base64 encoding and inline-image extensions for capable models |
 | Text Decision models | `/v1/systemone` with choice, score and noul questions; Laya, Nimble and Clef have integrated typed contracts |
 | Speculative decoding | Configured embedded/external MTP or DFlash/DFlash2, draft limit per model and measured accepted/drafted statistics |
