@@ -1,14 +1,14 @@
 # TLlama
 
 TLlama is a Python server and client for local GGUF inference. It exposes
-Ollama-compatible and OpenAI-compatible APIs and runs inference in private
+Ollama-, OpenAI- and Anthropic-compatible API subsets and runs inference in private
 `tllama-server` subprocesses based on llama.cpp. It uses FastAPI and Pydantic;
 it does not require a Python inference binding.
 
 TLlama combines an Ollama-style model service with direct control over the
 native runtime. One daemon can keep model-specific device placement, cache
 precision, context, sampling and speculative decoding settings, alongside
-generation, vision, embedding and Decision models.
+generation, vision/audio, embedding and Decision models.
 
 ## At a glance
 
@@ -41,16 +41,27 @@ generation, vision, embedding and Decision models.
   12.4/12.9/13.3 and Intel SYCL have Debian runtime packaging. Other native
   backends depend on a suitable build; Windows/macOS builds and installers
   are planned.
-- **More than chat:** compatible Ollama/OpenAI generation and tools, image
-  input, semantic embeddings, text Decision models, FIM, opt-in embedded MTP
-  and external DFlash/DFlash2 drafts use the same model lifecycle. Each has
-  its own documented support scope; speculation does not guarantee acceleration.
+- **More than chat:** Ollama/OpenAI/Anthropic generation, caller-executed tools,
+  inline vision/audio, file transcription and speech synthesis, embeddings,
+  text Decision, FIM and speculative decoding use the same model lifecycle.
+  The [API guide](docs/api-compatibility.md) defines each supported subset.
+- **Parallelism per model:** give the main generation worker several slots and
+  a separate helper worker a different slot count. Context is configured per
+  slot; client requests can change the generation slot count without editing
+  TOML. Independent embedding/Decision workers remain single-slot.
+- **Controlled embedding dimensions:** shorter vectors require a declared
+  Matryoshka capability or an explicit global/per-model override with a warning.
+  Full native vectors are validated before prefix reduction and normalization.
 - **Explainable memory reports:** native buffer inventory, deduplicated weight
   payload, CPU/GPU assignment and allocation locality remain separate. Unknown
-  data stays unknown; `ps` does not guess placement from the GGUF file size.
+  data stays unknown; `ps` separates inference allocations and auxiliary host
+  buffers, displays native devices and can estimate GTT spill from corroborating
+  Linux DRM counters. Ollama-compatible JSON sizes remain separate.
 - **Inspectable, reusable model definitions:** human-editable TOML profiles can
   share GGUF weights while keeping different templates, system prompts and
-  runtime settings. Persistent metadata/digest caches support moved repositories.
+  runtime settings. Complete split GGUF groups are pulled by their first shard,
+  stored together and shown in order. Persistent metadata/digest caches support
+  moved repositories.
 - **Managed native processes:** immutable worker generations, protected active
   requests, idle TTL, cancellation and awaited cleanup keep model changes and
   failures local to their owned worker. No Python inference binding is required.
@@ -105,6 +116,10 @@ Version 1.7.0 accepts the llama.cpp 1.2.0-based native runtime
 and adds request reasoning budgets and worker argument configuration.
 See the [changelog](CHANGELOG.md#170) and the
 [runtime integration record](docs/runtime-audit-120.md).
+
+The 2.0.0 development series adds richer process diagnostics, configurable
+parallel slots, declaration-aware embeddings and new public API adapters.
+See the [development changelog](CHANGELOG.md#200-in-development) for scope.
 
 Upgrading from 1.4.1 or later to 1.7.0 needs no repository conversion or cache reset. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)
@@ -165,7 +180,8 @@ Ollama daemon is needed. The explicit host selects TLlama's port.
 See [client examples](docs/client-examples.md) for:
 
 - **Python `ollama`:** basic chat, streaming, conversation history and async calls.
-- **Python `openai`:** Chat Completions, async streaming and embeddings.
+- **Python `openai`:** Chat Completions, stateless Responses, async streaming
+  and embeddings; direct HTTP examples cover Anthropic Messages and audio.
 - **Python `requests`, `httpx` and `httpx2`:** direct JSON requests, streaming,
   timeouts and error handling.
 - **curl:** model listing, chat, generation and both streaming wire formats.
@@ -312,9 +328,10 @@ Local additions use `create`; `rebuildrepo` has been removed. See [model-reposit
 | Model listing/details/lifecycle | [API compatibility](docs/api-compatibility.md), [CLI](docs/cli.md) |
 | Function tools | [Native tools](docs/native-tools.md); caller executes functions |
 | Image input | [Native vision](docs/native-vision.md), [public API](docs/native-public-api.md) |
+| Audio input and file audio | [Chat audio](docs/api-compatibility.md#audio-input-in-chat-completions), [transcription](docs/api-compatibility.md#file-transcription), [speech](docs/api-compatibility.md#file-speech-synthesis) |
 | Embeddings | `/api/embed`, `/api/embeddings`, `/v1/embeddings`; [embedding API](docs/embedding-api.md) |
 | Decision models | `/v1/systemone`; [Decision API](docs/decision-api.md) |
-| Fill-in-the-middle | `/api/generate` with nonempty `suffix`; [FIM](docs/native-fim.md) |
+| Literal text completion and FIM | `/v1/completions`, `/api/generate` with nonempty `suffix`; [FIM](docs/native-fim.md) |
 | Embedded MTP | Opt-in model runtime settings; [MTP](docs/native-mtp.md) |
 
 Embedding and Decision models have their own admission/capability contracts;
@@ -322,7 +339,8 @@ a generation endpoint does not automatically work on every GGUF architecture.
 Image requests require the configured projector and live runtime support.
 File audio uses `/v1/audio/transcriptions` for transcription and
 `/v1/audio/speech` for synthesis. Text completion and FIM use `/v1/completions`.
-Stateless `/v1/responses` supports text, inline images and structured output.
+Stateless `/v1/responses` supports text, inline images/audio, local reasoning,
+structured output and caller-executed function tools.
 Anthropic-compatible `/v1/messages` and `/v1/messages/count_tokens` use the
 same generation workers; see the [supported subset](docs/api-compatibility.md).
 Full Ollama parity and server-side Responses conversation state remain

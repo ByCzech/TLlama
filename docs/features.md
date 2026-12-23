@@ -237,7 +237,9 @@ both client behavior and supported inference controls directly:
   native `fit` and `fit_target_mib`, RoPE/YaRN, NUMA, mmap/mlock,
   operation/KV offload, LoRA and typed GGUF metadata
   overrides. Templates, system prompts, sampling and FIM ordering are also
-  explicit model settings; no arbitrary native command-line passthrough is needed.
+  explicit model settings. Extra native flags are also available through
+  global `[engine].args`, and inheriting `LLAMA_ARG_*` is opt-in. TLlama-managed
+  flags follow extra arguments; native parsing determines repeatable-option behavior.
 - Different public model names can share the same GGUF/projector files while
   using different settings. `cp` copies a definition, not another copy of the
   weights. This saves disk space; it does not promise shared in-memory workers
@@ -273,6 +275,35 @@ See [client configuration and CLI](cli.md), [example client TOML](../examples/cl
 [native fit controls](native-config.md#native-fit-memory-margin)
 and [model repositories](model-repositories.md).
 
+## Parallelism per generation worker
+
+Choose the number of slots globally, per registered model or in an Ollama
+generation request as `options.num_parallel`. For example:
+
+```toml
+# Main generation model's TOML
+[runtime]
+parallel = 4
+n_ctx = 8192
+```
+
+A separate auxiliary generation model can use `parallel = 1` on its own
+device. An embedding or Decision worker is always single-slot; an inline
+projector or attached speculative draft shares the main worker rather than
+owning separate slots. The example requests 8192 tokens per slot (32768
+total); actual context depends on the admitted runtime. Additional requests
+wait with protected generation leases; changing slot count drains the previous
+worker before replacing it. This avoids disrupting in-flight inference.
+Use `tllama ps --detailed` to see effective slots and active/waiting requests.
+
+Native llama.cpp already implements parallel slots and router presets;
+Ollama documents a server-wide `OLLAMA_NUM_PARALLEL` setting. TLlama's
+practical distinction is its combination of persistent per-model slot
+profiles, request-level overrides, per-slot context sizing and managed
+generation replacement. It is not a new inference scheduler or a guaranteed
+throughput improvement. See [parallel settings](native-config.md#parallel-slots-and-context)
+and [residency](native-residency.md).
+
 ## Memory evidence beyond a process-size estimate
 
 The native `/tllama/memory` extension supplies structured evidence to TLlama:
@@ -285,28 +316,44 @@ The native `/tllama/memory` extension supplies structured evidence to TLlama:
 | Allocation locality and properties | Inspect successful CUDA/HIP/SYCL/Vulkan allocation paths and their documented coverage |
 | Optional bounded tensor diagnostics | Trace a suspicious tensor/layer without treating repeated tensor roles as extra storage |
 
-The Ollama-compatible `SIZE`/`PROCESSOR` view is derived separately from those
-details, with explicit provenance and full-offload display policy. Polling `ps`
-uses cached admitted-generation evidence; it does not load models, refresh TTL
-or rescan multi-gigabyte weights. Invalid optional evidence can become unknown
-without discarding unrelated valid sections. Load-log fallback remains labeled
-and preserves incomplete coverage.
+The compact Ollama-compatible JSON retains its own `size` and `size_vram`
+derivation. TLlama's human `ps` instead shows the model name/ID and
+`SIZE`, `PLACEMENT`, `DEVICE`, `HOST EXTRA`, context, runner and expiry.
+It separates inference allocation bytes from auxiliary host allocations.
+On Linux, process-level DRM counters are read where available; for an
+unambiguous AMD discrete accelerator, matching requested/resident counters
+can support an estimated `GPU/GTT` split. Unified memory is identified
+separately, and missing evidence is shown as unknown or `GPU offload, VRAM ?`.
+A reported 100% logical GPU offload is not proof that all buffers are in VRAM.
 
-This is richer structured accounting, not a claim to measure physical residency,
-driver overhead or free VRAM. It does not prove the original sparse mmap case
-resolved. See [memory reporting](native-memory.md) and [runtime audit](runtime-audit-070.md).
+For example, the following is an illustrative display, not a hardware result:
+
+```text
+NAME: example/model/large  ID: c41c8198c001
+SIZE      PLACEMENT         DEVICE   HOST EXTRA  CONTEXT  RUNNER    EXPIRES
+35.7 GiB  ~89%/11% GPU/GTT  Vulkan0  11.2 GiB    32768    llamacpp  forever
+```
+
+Unlike the documented Ollama processor split, this view can distinguish
+possible slow host-memory spill from CPU assignment without counting
+auxiliary host buffers as CPU inference work. The native inventory and
+process observation have different scopes; the estimate does not identify
+individual physical buffers, cover every backend or measure utilization.
+Polling does not load models, refresh TTL or hash weights. See the
+[memory contract](native-memory.md) and [CLI guide](cli.md).
 
 ## APIs and workflows in one service
 
 | Workflow | Implemented surface and benefit |
 | --- | --- |
-| Text and chat | Ollama generate/chat and OpenAI chat-completions, streaming/nonstreaming, reasoning separation and usage/timings |
+| Text and chat | Ollama generate/chat, OpenAI Chat Completions, literal Completions, stateless Responses and Anthropic Messages, with documented stream/result shapes |
 | Structured output | JSON/schema requests through the supported adapters and native sampler |
 | Function tools | OpenAI call IDs/deltas and Ollama argument objects; validated tool histories and results; functions remain caller-executed |
 | Image understanding | Inline images and a matching projector, with native capability checks and model-specific image-token controls |
-| Semantic embeddings | Modern/legacy Ollama and OpenAI routes; text/token inputs, full output dimensions, float/base64 encoding and inline-image extensions for capable models |
+| Audio | Inline WAV input to Chat Completions/Responses; file transcription and complete WAV/PCM16 speech responses for capable models |
+| Semantic embeddings | Modern/legacy Ollama and OpenAI routes; text/token inputs, declaration-aware reduced dimensions, float/base64 encoding and inline-image extensions for capable models |
 | Text Decision models | `/v1/systemone` with choice, score and noul questions; Laya, Nimble and Clef have integrated typed contracts |
-| Embedded MTP | Opt-in `draft-mtp` and draft limit per model, accepted/drafted statistics and request `draft_num_predict` translation |
+| Speculative decoding | Configured embedded/external MTP or DFlash/DFlash2, draft limit per model and measured accepted/drafted statistics |
 | FIM | Literal prefix/suffix with model token metadata and configurable order; protocol support is separate from completion quality |
 | Local and remote CLI | Interactive and one-shot use, stdin, model management, JSON output, reasoning display and locale-aware human statistics |
 
@@ -319,13 +366,32 @@ workers; `/v1/messages/count_tokens` counts the prepared native input.
 Stateful Responses and full Ollama compatibility remain separate work. The [API guide](api-compatibility.md)
 and [runtime audit](runtime-audit-070.md) specify the actual surface and tested scope.
 
+## Controlled embedding dimensions
+
+Shortening vectors is not a generic inference optimization. TLlama validates
+the native full-width vector, then permits prefix reduction and normalization
+when the model's declared Matryoshka support allows the requested width.
+Explicit, digest-matched Hugging Face configuration declarations can be
+imported into model TOML. Unknown declarations do not become false metadata.
+A user can override the default safe policy globally and in either direction
+per model; using an unverified shorter width logs a warning.
+
+Ollama already exposes a `dimensions` request parameter. The practical
+advantage in TLlama is explicit control over potentially lossy reduction and
+provenance, rather than a claim that dimensionality reduction itself is new.
+It does not reduce native inference work or guarantee retrieval quality.
+See [embedding dimensions](embedding-api.md#dimensions-and-encoding).
+
 ## Model storage and process ownership
 
 Local GGUF imports can upload complete header-validated split-file groups and
 projectors from a remote client, using digest-verified staging before publishing
 the model definition. Direct Hugging Face pulls use an optional dependency and
-retain the file's recognizable repository path; pull is a separate file-based
-workflow, not a promise to fetch all split shards automatically.
+retain a recognizable repository-derived model name. Giving the first shard
+fetches and validates the whole group, reports shard progress and registers
+the common basename. `show` lists all ordered shards for each component.
+Alternate suffixes or exact extensionless remote files can be selected explicitly.
+This is a file-based workflow rather than Ollama registry compatibility.
 
 Metadata comes from GGUF headers without starting inference. Persistent JSON
 header and SHA-256 digest caches have independent schemas, and repository-relative
@@ -345,11 +411,11 @@ See [imports](cli.md#create-and-import-models), [metadata cache](metadata-cache.
 
 ## Comparison with the reviewed projects
 
-External comparison baseline reviewed on 27 October 2026; TLlama client
-configuration and fit entries updated on 28 October for the develop/1.x branch.
-Upstream development can change these details; the
-[source audit](feature-source-audit.md) pins the inspected revisions and records
-the configuration update.
+The original external source comparison is dated 27 October 2026, with a
+28 October configuration update. The new parallelism, placement, embedding
+and API rows reflect the 2.0.0 development tree and the later public documentation
+review on 23 December 2026. Upstream development can change these details;
+see the [source audit](feature-source-audit.md) for boundaries and references.
 
 | Area | TLlama | Reviewed Ollama | Official llama.cpp |
 | --- | --- | --- | --- |
@@ -361,6 +427,10 @@ the configuration update.
 | Client configuration and CLI | Layered system/user TOML; explicit address, timeout, JSON, request-option and display switches | Reviewed CLI uses `OLLAMA_HOST` for the address; no equivalent layered client preferences or common connection/JSON/option switches found | Rich native server flags, environment, router presets and web UI settings; a different scope from TLlama's remote CLI client |
 | Service configuration | Persistent per-model TOML, inspectable global CLI/env/TOML layers and managed workers | Modelfiles, options and server environment have their own scope | Native flags/configuration and server capabilities; not the TLlama model-definition service |
 | Native fitting policy | Global/model `fit` and `fit_target_mib`; automatic fitting or explicit all/off | Scheduler and runner policies have their own controls | `--fit`, `--fit-target` and explicit GPU-layer settings already exist |
+| Parallel generation | Global/model/request slot count; per-slot context and draining replacement | Documented server-wide `OLLAMA_NUM_PARALLEL` | Native slots, router model presets and slot monitoring already exist |
+| Inference placement | Host extras, device names, qualified DRM GTT estimate, unknown/UMA handling; separate compatibility JSON | Documented `PROCESSOR` split and `size`/`size_vram` | Native logs, slot/metrics endpoints and router memory policies; the TLlama inventory extension is fork-specific |
+| Embedding reduction | Declaration-aware policy, matched HF import, global/per-model opt-in with warning | Documented `dimensions` parameter | Native embedding computation; TLlama implements its own reduction policy |
+| Multiple client APIs | Ollama, OpenAI and Anthropic subsets, shared model profiles and lifecycle | OpenAI/Anthropic adapters already documented, plus Ollama routes | Native OpenAI-compatible and additional server routes; TLlama adds its public compatibility layer |
 
 The intended distinction is practical control and integrated extensions. GPU
 backends, separate native K/V switches, embeddings and many model architectures
