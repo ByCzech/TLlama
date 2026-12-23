@@ -160,13 +160,15 @@ request detail explicitly. Both modes retain all owned generations and use the
 same size/placement policy; unknown values remain null.
 
 `/api/ps` does not load a model, hash weights or extend idle TTL. `size` and
-`size_vram` drive the compatibility SIZE/PROCESSOR display. With complete native
+`size_vram` preserve Ollama-compatible reporting. With complete native
 weight evidence, they use occupied weight payload plus nonweight buffers;
 proved full non-input offload applies explicit display exclusions. Sparse mmap
 holes/padding are not occupied payload. Detailed inventory retains those display
 exclusions. Older native/log sources keep their own capacity metric. Partial
 or missing evidence remains unknown; there is no fabricated physical VRAM/RSS
-measurement or capacity cap. See [native-memory.md](native-memory.md).
+measurement or capacity cap. TLlama's human `ps` uses the independent
+`memory.inference` allocation breakdown and `memory.residency` process snapshot.
+See [native-memory.md](native-memory.md).
 
 `/api/show` capabilities are offline definition/header/template hints. They do
 not prove live backend kernels, image decoding or output quality. Image calls

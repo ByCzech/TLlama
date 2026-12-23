@@ -2,8 +2,27 @@
 
 From 1.2, request `/api/ps?detailed=true` to obtain the `memory` inventory and
 generation/lifecycle diagnostics described here. Plain `/api/ps` returns the
-compact compatibility summary. Both use cached observations and the same
-SIZE/PROCESSOR policy; the compact path does not copy the native inventory.
+compact compatibility summary. Both use the same compatibility sizes and the
+native inventory is cached. The detailed path also reads the worker's Linux DRM
+counters when available. The human `ps` requests that detailed path.
+
+## TLlama inference placement
+
+`memory.inference` groups unique native weight ranges and other buffers by
+their role in inference. `size_bytes` is the sum of `cpu_bytes` and
+`accelerator_bytes`. `host_extra_bytes` covers auxiliary host allocations
+such as mapped input-only weights and host-pinned staging. Device names come
+from the native report. Incomplete inventory or assignment leaves the
+breakdown unknown.
+
+`memory.residency` describes worker-level DRM residency independently of
+inference allocation sizes. It groups DRM clients by adapter and deduplicates
+FDs with the same client ID. Its raw region values include deliberate GTT
+allocations. An estimated GTT spill requires one unambiguous discrete
+accelerator, matching AMD VRAM deficit and GTT excess, and agreement within
+1% between requested VRAM and inference bytes. These process-level counters
+do not identify individual inference tensors. UMA and unknown measurements
+have their own labels in the client. Residency is omitted from compact ps.
 
 ## Ollama-compatible process summary
 

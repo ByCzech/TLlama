@@ -37,3 +37,25 @@ def test_inference_without_validated_native_ranges_is_unknown(source):
     assert detail['status'] == 'unavailable'
     assert detail['size_bytes'] is None
     assert detail['host_extra_bytes'] is None
+
+
+def test_ps_text_shows_spill_and_raw_residency_separately():
+    from tllama.cli_output import processes_text
+
+    data = {'models': [{'name': 'example/long-model', 'digest': '123456789012a',
+                       'context_length': 1048576, 'size': 41, 'size_vram': 41, 'runner': 'llamacpp',
+                       'memory': {'inference': {'status': 'known', 'size_bytes': 3600,
+                                               'cpu_bytes': 0, 'accelerator_bytes': 3600,
+                                               'host_extra_bytes': 1200, 'host_extra_components': {'input_weights': 1200},
+                                               'devices': [{'id': 'd2', 'type': 'gpu', 'name': 'Vulkan0'}]},
+                                  'residency': {'source': 'linux_drm_fdinfo',
+                                                'devices': [{'pci': '0000:03:00.0', 'driver': 'amdgpu',
+                                                             'resident_bytes': {'vram': 3200, 'gtt': 450}}],
+                                                'inference': {'status': 'estimated', 'gtt_spill_bytes': 400}}}}]}
+    summary = processes_text(data)
+    assert summary.startswith('NAME: example/long-model  ID: 123456789012\n')
+    assert '~89%/11% GPU/GTT' in summary and 'HOST EXTRA' in summary and 'Vulkan0' in summary
+    assert '450 B' not in summary
+    detailed = processes_text(data, detailed=True)
+    assert 'gtt 450 B' in detailed and 'GTT SPILL (estimate): 400 B' in detailed
+    assert 'HOST EXTRA input_weights' in detailed

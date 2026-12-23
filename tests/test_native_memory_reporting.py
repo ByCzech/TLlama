@@ -255,4 +255,4 @@ def test_vision_cpu_compute_regression_reports_full_gpu_without_rewriting_invent
     assert model['memory']['buffers'] == before['buffers']
     assert model['memory']['ollama_compatibility']['policy_excluded_bytes'] == 26136882
     assert accelerator == before
-    assert '100% GPU' in processes_text(result)
+    assert 'GPU offload, VRAM ?' in processes_text(result)

@@ -148,12 +148,13 @@ the `version` command contacts the server and fails if it cannot be reached.
 `--json` preserves the full server response. `show` text selectors cannot be
 combined with `--json`; they write the field verbatim, including any final
 newline. `show --modelfile` returns TOML, not an Ollama Modelfile conversion.
-`ps` derives processor placement from the server's compatibility size fields;
-unknown values remain unknown. These fields are not a measurement of physical
-RAM/VRAM residency.
-`tllama ps --json` returns the compact API response, while
-`tllama ps --detailed --json` requests complete TLlama diagnostics. The
-`--detailed` flag requires `--json`; the human table uses only summary fields.
+`ps` lists the model name and ID on their own line, then inference `SIZE`,
+`PLACEMENT`, `DEVICE`, `HOST EXTRA`, context, runner and expiry. `HOST EXTRA`
+is the capacity of auxiliary host buffers, for example mapped input weights
+or staging buffers. It is separate from allocated memory for inference.
+`tllama ps --detailed` adds host components and available per-device process
+residency. `tllama ps --json` returns Ollama-compatible sizes, and
+`tllama ps --detailed --json` includes the memory and lifecycle diagnostics.
 
 Human sizes in list/ps tables and pull/create progress use binary units by
 default: B, KiB, MiB, GiB and TiB (powers of 1024). Set
@@ -172,13 +173,14 @@ year omit the year. `LC_ALL` overrides `LC_NUMERIC`/`LC_TIME`, which override
 is needed. JSON, request numbers and verbatim model/template/parameter text keep
 their original machine-readable representation.
 
-`PROCESSOR` is derived from compatibility bytes, not measured execution time.
-With complete payload/assignment evidence proving full non-input offload for
-every model owner, compatibility display excludes CPU input-only weights and
-host nonweight buffers, yielding 100% GPU. Mixed placement keeps those costs.
-Detailed `memory` inventory retains excluded buffers in both cases. See
-[native-memory.md](native-memory.md) for the metric, legacy fallback and unknown
-values; inspect `ps --json` for provenance and exclusion reasons.
+`PLACEMENT` is a byte breakdown. Where residency is unknown, the display
+shows the known offload and marks VRAM as unknown. Unified memory is marked
+`UMA`. Linux DRM telemetry can estimate GTT spill for a single discrete
+accelerator when the AMD requested and resident counters agree on the amount
+and requested VRAM is within 1% of the inference allocation. `~` marks the
+estimate. Detailed output preserves the raw per-device residence, including
+any GTT intentionally allocated by the worker. See [native-memory.md](native-memory.md)
+for compatibility sizing and native inventory.
 
 ## Cold metadata and waiting
 
