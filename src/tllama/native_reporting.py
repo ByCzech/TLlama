@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from tllama.helpers.runner import RUNNER
 from tllama.native_memory import buffer_location
+from tllama.ps_memory import inference_memory
 
 
 def _log_memory_sizes(memory):
@@ -227,6 +228,7 @@ def ollama_processes(generations, *, detailed=False):
             compatibility = ollama_memory_summary(memory)
             size, size_vram = compatibility['size'], compatibility['size_vram']
             memory['ollama_compatibility'] = compatibility
+            memory['inference'] = inference_memory(memory)
         else:
             size, size_vram = entry['memory_sizes']
         family = metadata.get('arch', 'unknown')
