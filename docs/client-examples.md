@@ -21,6 +21,33 @@ credential, configure that credential and its URL instead.
 For versioned SDK limitations, options mappings, extended response fields and
 raw management/blob recipes, see [SDK compatibility](sdk-compatibility.md).
 
+For a stateless Responses conversation with the OpenAI Python SDK:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:54800/v1", api_key="tllama")
+history = [{"role": "user", "content": "Introduce yourself."}]
+result = client.responses.create(model="MODEL", input=history, store=False)
+if result.status != "completed":
+    raise RuntimeError(f"Responses ended with {result.status}")
+print(result.output_text)
+history += [item.model_dump(exclude_none=True) for item in result.output]
+history.append({"role": "user", "content": "Continue."})
+with client.responses.stream(model="MODEL", input=history, store=False) as stream:
+    for event in stream:
+        if event.type == "response.output_text.delta":
+            print(event.delta, end="", flush=True)
+    final = stream.get_final_response()
+    if final.status != "completed":
+        raise RuntimeError(f"Responses ended with {final.status}")
+```
+
+Replay the original completed output items, not just the answer text, when
+local reasoning or tool calls matter. The caller must execute any function
+calls and provide their corresponding `function_call_output` items.
+
+
 ## Contents
 
 - [Install Python clients](#install-python-clients)

@@ -6,6 +6,7 @@ import pytest
 
 from test_native_manager import native_manager, records
 from test_native_public_api import public
+from test_native_vision import vision
 
 
 def calls(manager):
@@ -134,3 +135,132 @@ async def test_responses_invalid_tool_contract_rejected(public, extra):
     response = await client.post('/v1/responses', json={'model': name, 'input': 'hello', **extra})
     assert response.status_code == 400, response.text
     assert not manager.test.ledger
+
+
+def sse(response):
+    assert response.status_code == 200 and response.headers['content-type'].startswith('text/event-stream')
+    events = []
+    for frame in response.text.strip().split('\n\n'):
+        header, data = frame.split('\n', 1)
+        value = json.loads(data.removeprefix('data: '))
+        assert header == 'event: ' + value['type']
+        events.append(value)
+    assert [event['sequence_number'] for event in events] == list(range(len(events)))
+    return events
+
+
+async def test_responses_stream_text_and_reasoning(public):
+    manager, client, name, _ = public
+    events = sse(await client.post('/v1/responses', json={'model': name, 'input': 'hello', 'stream': True}))
+    assert [event['type'] for event in events[:2]] == ['response.created', 'response.in_progress']
+    assert events[-1]['type'] == 'response.completed'
+    result = events[-1]['response']
+    assert result['status'] == 'completed'
+    assert result['usage']['total_tokens'] == 35
+    assert {event['response']['id'] for event in (events[0], events[1], events[-1])} == {result['id']}
+    for index, item in enumerate(result['output']):
+        assert [event['item'] for event in events if event['type'] == 'response.output_item.done'
+                and event['output_index'] == index] == [item]
+        added = next(event['item'] for event in events if event['type'] == 'response.output_item.added'
+                     and event['output_index'] == index)
+        assert added['status'] == 'in_progress' and added['id'] == item['id']
+        kind = 'reasoning_text' if item['type'] == 'reasoning' else 'output_text'
+        fragments = [event for event in events if event['type'] == 'response.' + kind + '.delta'
+                     and event['item_id'] == item['id']]
+        assert ''.join(event['delta'] for event in fragments) == item['content'][0]['text']
+    assert next(item for item in result['output'] if item['type'] == 'message')['content'][0]['text'] == 'Ahoj světe'
+    replay = await client.post('/v1/responses', json={'model': name, 'input': [
+        {'role': 'user', 'content': 'hello'}, *result['output'], {'role': 'user', 'content': 'next'}]})
+    assert replay.status_code == 200, replay.text
+    assert calls(manager)[1]['messages'][-2]['reasoning_content'] == 'myšlenka'
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('mode', ['normal', 'growing-name', 'malformed-json', 'no-done', 'truncated'])
+async def test_responses_stream_function_calls(public, monkeypatch, mode):
+    from test_native_public_tools import TOOLS, KEYS, messages
+
+    manager, client, name, _ = public
+    monkeypatch.setenv('STUB_TOOLS', mode)
+    events = sse(await client.post('/v1/responses', json={'model': name, 'input': messages(), 'stream': True,
+        'tools': [{'type': 'function', **tool['function']} for tool in TOOLS]}))
+    if mode in ('normal', 'growing-name'):
+        assert events[-1]['type'] == 'response.completed'
+        functions = [item for item in events[-1]['response']['output'] if item['type'] == 'function_call']
+        assert len(functions) == 2
+        assert [json.loads(item['arguments']) for item in functions] == [{'key': key} for key in KEYS]
+        for item in functions:
+            assert [event['delta'] for event in events if event['type'] == 'response.function_call_arguments.delta'
+                    and event['item_id'] == item['id']] == [item['arguments']]
+            assert [event['arguments'] for event in events if event['type'] == 'response.function_call_arguments.done'
+                    and event['item_id'] == item['id']] == [item['arguments']]
+    else:
+        assert events[-1]['type'] == 'response.failed'
+        assert events[-1]['response']['error']['message']
+        assert no_success(events)
+        assert not any(event['type'].startswith('response.function_call_arguments.') for event in events)
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+def no_success(events):
+    return not any(event['type'] in ('response.completed', 'response.incomplete') for event in events)
+
+
+async def test_responses_stream_length_has_incomplete_terminal():
+    from contextlib import asynccontextmanager
+    from tllama.native_api import NativeResult, ReplyContext
+    from tllama.native_responses import ResponsesReply
+    from tllama.schemas.responses import ResponsesRequest
+
+    class Native:
+        @asynccontextmanager
+        async def stream(self):
+            async def events():
+                yield NativeResult(content='partial')
+                yield NativeResult(finish_reason='length', terminal=True)
+            yield events()
+
+    reply = ResponsesReply(ResponsesRequest(model='test', input='hello', stream=True))
+    frames = [json.loads(frame.split('\n')[1].removeprefix('data: '))
+              async for frame in reply.stream(Native(), ReplyContext('test'))]
+    assert frames[-1]['type'] == 'response.incomplete'
+    result = frames[-1]['response']
+    assert result['incomplete_details'] == {'reason': 'max_output_tokens'}
+    assert result['output'][0]['status'] == 'incomplete'
+    assert result['output'][0]['content'][0]['text'] == 'partial'
+    assert not any(frame['type'] == 'response.completed' for frame in frames)
+
+
+async def test_responses_stream_cancel_releases_native_lease(public):
+    import asyncio
+    from test_native_public_api import stream_mode
+    from test_native_manager import wait_until
+
+    manager, client, name, _ = public
+    stream_mode(manager, 'hold')
+    task = asyncio.create_task(client.post('/v1/responses', json={'model': name, 'input': 'hello', 'stream': True}))
+    await wait_until(lambda: manager.test.roots and (manager.test.roots[0] / 'started').exists())
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await wait_until(lambda: (manager.test.roots[0] / 'cancelled').exists())
+    assert manager.native_snapshot()[0]['leases'] == 0
+    assert manager.test.ledger[0].process.returncode is None
+
+
+@pytest.mark.parametrize('stream', [False, True])
+async def test_responses_inline_image_uses_existing_projector(vision, stream):
+    from vision_fixtures import RED_BLUE_URL
+
+    manager, client, name, _ = vision
+    response = await client.post('/v1/responses', json={'model': name, 'stream': stream, 'input': [
+        {'role': 'user', 'content': [{'type': 'input_text', 'text': 'Describe the two colored panels.'},
+                                    {'type': 'input_image', 'image_url': RED_BLUE_URL, 'detail': 'auto'}]}]})
+    assert response.status_code == 200, response.text
+    result = sse(response)[-1]['response'] if stream else response.json()
+    assert result['status'] == 'completed'
+    message = next(item for item in result['output'] if item['type'] == 'message')
+    assert json.loads(message['content'][0]['text']) == {'left': 'red', 'right': 'blue'}
+    upstream = calls(manager)[0]
+    assert upstream['messages'][-1]['content'][1]['image_url']['url'] == RED_BLUE_URL
+    assert manager.native_snapshot()[0]['leases'] == 0

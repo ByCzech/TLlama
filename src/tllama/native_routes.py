@@ -280,6 +280,11 @@ async def _serve_native(manager, request, *, api, kind, reply=None):
             return (openai_text_response if kind == "completion" else openai_response)(result, context)
 
         async def body():
+            if reply is not None:
+                async with aclosing(reply.stream(native, context)) as frames:
+                    async for frame in frames:
+                        yield frame
+                return
             try:
                 async with native.stream() as events:
                     frames = (ollama_stream(events, context, kind=kind) if api == "ollama" else

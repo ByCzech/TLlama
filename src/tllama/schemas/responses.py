@@ -60,6 +60,4 @@ class ResponsesRequest(BaseModel):
             raise ValueError('Automatic truncation is not integrated')
         if self.include:
             raise ValueError('Responses include extensions (including encrypted reasoning) are not integrated')
-        if self.stream:
-            raise ValueError('Responses streaming is not integrated yet')
         return self

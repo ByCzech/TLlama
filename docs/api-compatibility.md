@@ -27,7 +27,7 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/v1/models` | Registered models in OpenAI list shape |
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
-| POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools |
+| POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools, JSON or typed SSE |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
@@ -51,6 +51,17 @@ with the same `call_id` alongside the original output items in the next
 request. The output is a string or a list of input_text parts. Tool choice
 supports auto, none, required and a named function, with parallel tool calls
 subject to the model/runtime. TLlama does not execute tools itself.
+
+With `stream=true`, SSE uses typed events beginning with
+`response.created` and `response.in_progress`.
+Text and reasoning deltas belong to their output items; callers can consume
+text as it arrives. Function call names and arguments are emitted only after
+the native stream validates its terminal result (not as speculative fragments).
+The terminal event is `response.completed`, `response.incomplete` (token
+limit), or `response.failed`; there is no Chat Completions `[DONE]` sentinel.
+Incomplete and failed output must not be replayed as completed tool calls.
+Disconnects cancel the native request and release its slot. No response
+storage or replay from a server-side ID is implied.
 
 `/v1/completions` accepts one string prompt, without chat rendering or
 reasoning extraction. A non-null `suffix` uses the same validated FIM recipe

@@ -1,11 +1,13 @@
 """Stateless Responses item adaptation over the shared native chat contract."""
 
 from dataclasses import dataclass
+import json
 import time
 from uuid import uuid4
 
 from tllama.schemas.openai import ChatCompletionRequest
 from tllama.native_tool_input import tool_options
+from tllama.native_api import public_error
 from tllama.worker import WorkerProtocolError
 
 
@@ -121,15 +123,16 @@ def _messages(request):
             if pending_reasoning is not None:
                 raise ValueError('Reasoning history must precede its assistant message or calls')
             pending_reasoning = _reasoning(item)
-            assistant = None
             continue
         if kind == 'function_call':
             if assistant is None:
                 assistant = {'role': 'assistant', 'content': ''}
-                if pending_reasoning is not None:
-                    assistant['reasoning'] = pending_reasoning
-                    pending_reasoning = None
                 messages.append(assistant)
+            if pending_reasoning is not None:
+                if 'reasoning' in assistant:
+                    raise ValueError('Assistant history has multiple reasoning items')
+                assistant['reasoning'] = pending_reasoning
+                pending_reasoning = None
             assistant.setdefault('tool_calls', []).append(_function_call(item))
             continue
         if kind == 'message':
@@ -139,14 +142,20 @@ def _messages(request):
         else:
             raise ValueError(f'Unsupported Responses input item: {kind!r}')
         if pending_reasoning is not None:
-            if message['role'] != 'assistant':
-                raise ValueError('Reasoning history must precede its assistant message or calls')
-            message['reasoning'] = pending_reasoning
+            if message['role'] == 'assistant':
+                message['reasoning'] = pending_reasoning
+            elif assistant is not None and 'reasoning' not in assistant:
+                # A native stream may emit structured reasoning after text.
+                assistant['reasoning'] = pending_reasoning
+            else:
+                raise ValueError('Reasoning history requires an adjacent assistant message or calls')
             pending_reasoning = None
         messages.append(message)
         assistant = message if message['role'] == 'assistant' else None
     if pending_reasoning is not None:
-        raise ValueError('Reasoning history must precede its assistant message or calls')
+        if assistant is None or 'reasoning' in assistant:
+            raise ValueError('Reasoning history requires an adjacent assistant message or calls')
+        assistant['reasoning'] = pending_reasoning
     return messages
 
 
@@ -276,3 +285,101 @@ class ResponsesReply:
             if item is not None:
                 output.append(item)
         return self.envelope(context, status=status, output=output, usage=_usage(result.stats))
+
+    async def stream(self, native, context):
+        """Typed SSE with final success contingent on the validated native terminal."""
+        output = []
+        indices = {}
+        sequence = 0
+
+        def frame(kind, **fields):
+            nonlocal sequence
+            value = {'type': kind, 'sequence_number': sequence, **fields}
+            sequence += 1
+            return f'event: {kind}\ndata: ' + json.dumps(value, ensure_ascii=False) + '\n\n'
+
+        def response_frame(status, **fields):
+            return frame('response.' + status, response=self.envelope(
+                context, status=status, output=output, **fields))
+
+        def add_text_item(kind):
+            index = len(output)
+            indices[kind] = index
+            item = (_reasoning_item if kind == 'reasoning' else _message_item)('', 'in_progress')
+            output.append(item)
+            initial = {**item, 'content': []} if kind == 'message' else item
+            yield frame('response.output_item.added', output_index=index, item=initial)
+            if kind == 'message':
+                yield frame('response.content_part.added', output_index=index, item_id=item['id'],
+                            content_index=0, part=item['content'][0])
+
+        def text_delta(kind, delta):
+            if kind not in indices:
+                yield from add_text_item(kind)
+            index = indices[kind]
+            item = output[index]
+            item['content'][0]['text'] += delta
+            name = 'reasoning_text' if kind == 'reasoning' else 'output_text'
+            extra = {'logprobs': []} if kind == 'message' else {}
+            yield frame('response.' + name + '.delta', output_index=index, item_id=item['id'],
+                        content_index=0, delta=delta, **extra)
+
+        # The response object has status in_progress for both initial events.
+        yield frame('response.created', response=self.envelope(context, status='in_progress', output=output))
+        yield response_frame('in_progress')
+        terminal = None
+        try:
+            async with native.stream() as events:
+                async for event in events:
+                    if event.reasoning:
+                        for value in text_delta('reasoning', event.reasoning):
+                            yield value
+                    if event.content:
+                        for value in text_delta('message', event.content):
+                            yield value
+                    if event.terminal:
+                        terminal = event
+            if terminal is None:
+                raise WorkerProtocolError('Native Responses stream ended without a validated terminal')
+            status = 'incomplete' if terminal.finish_reason == 'length' else 'completed'
+            # Translate complete tool identities only after native validation;
+            # native name fragments are not necessarily standalone identities.
+            functions = [_call_item(call, status) for call in terminal.tool_calls]
+            functions = [item for item in functions if item is not None]
+            if 'message' not in indices and not terminal.tool_calls:
+                for value in add_text_item('message'):
+                    yield value
+            for kind, index in indices.items():
+                item = output[index]
+                part = item['content'][0]
+                name = 'reasoning_text' if kind == 'reasoning' else 'output_text'
+                extra = {'logprobs': []} if kind == 'message' else {}
+                yield frame('response.' + name + '.done', output_index=index, item_id=item['id'],
+                            content_index=0, text=part['text'], **extra)
+                if kind == 'message':
+                    yield frame('response.content_part.done', output_index=index, item_id=item['id'],
+                                content_index=0, part=part)
+                item['status'] = status
+                yield frame('response.output_item.done', output_index=index, item=item)
+            for item in functions:
+                index = len(output)
+                initial = {**item, 'status': 'in_progress', 'arguments': ''}
+                output.append(initial)
+                yield frame('response.output_item.added', output_index=index, item=initial)
+                if item['arguments']:
+                    yield frame('response.function_call_arguments.delta', output_index=index,
+                                item_id=item['id'], delta=item['arguments'])
+                if status == 'completed':
+                    yield frame('response.function_call_arguments.done', output_index=index,
+                                item_id=item['id'], arguments=item['arguments'], name=item['name'])
+                output[index] = item
+                yield frame('response.output_item.done', output_index=index, item=item)
+            yield response_frame(status, usage=_usage(terminal.stats))
+        except Exception as exc:
+            # Disconnect/cancellation is not a successful or failed inference
+            # event: asyncio.CancelledError bypasses this handler.
+            error = public_error(exc, api='openai')
+            for item in output:
+                if item['status'] == 'in_progress':
+                    item['status'] = 'incomplete'
+            yield response_frame('failed', error={'code': 'server_error', 'message': error.message})
