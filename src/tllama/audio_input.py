@@ -1,5 +1,6 @@
 """Bounded multipart and WAV validation for public audio requests."""
 
+import re
 import struct
 from typing import Literal
 
@@ -13,7 +14,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 MAX_ASR_BYTES = 6 * 1024 * 1024
 MAX_ASR_SECONDS = 60
 MAX_SPEECH_BYTES = 32 * 1024
-_ASR_FIELDS = {'model', 'language', 'response_format', 'stream'}
+_ASR_FIELDS = {'model', 'language', 'prompt', 'temperature', 'max_tokens', 'response_format', 'stream'}
 
 
 async def limited_body(request, limit):
@@ -96,8 +97,25 @@ async def read_transcription(request):
         model = fields.pop('model', '').strip()
         if not model or '\0' in model:
             raise HTTPException(400, 'Transcription requires a model name')
-        if fields.get('response_format', 'json') != 'json' or fields.get('stream', 'false') != 'false':
-            raise HTTPException(400, 'Transcription supports only non-streaming JSON')
+        if fields.get('response_format', 'json') not in ('json', 'text'):
+            raise HTTPException(400, 'Transcription response_format must be json or text')
+        if fields.get('stream', 'false') != 'false':
+            raise HTTPException(400, 'Transcription supports only non-streaming responses')
+        if '\0' in fields.get('prompt', ''):
+            raise HTTPException(400, 'Transcription prompt must not contain NUL')
+        if 'temperature' in fields:
+            try:
+                temperature = float(fields['temperature'])
+            except ValueError:
+                raise HTTPException(400, 'Transcription temperature must be between 0 and 1') from None
+            if not 0 <= temperature <= 1:
+                raise HTTPException(400, 'Transcription temperature must be between 0 and 1')
+            fields['temperature'] = str(temperature)
+        if 'max_tokens' in fields:
+            value = fields['max_tokens']
+            if not re.fullmatch(r'[0-9]+', value) or not 1 <= int(value) <= 2**31 - 1:
+                raise HTTPException(400, 'Transcription max_tokens must be a positive 32-bit integer')
+            fields['max_tokens'] = str(int(value))
         wav = await audio.read()
         try:
             rate, frames = pcm16_wav(wav)

@@ -71,6 +71,48 @@ async def test_transcription_routes_validated_wav_to_private_model(audio_worker)
     assert wav in body and b'filename="audio.wav"' in body
     assert b'name="model"\r\n\r\nprivate' in body and b'name="language"\r\n\r\ncs' in body
     assert b'name="stream"\r\n\r\nfalse' in body and b'ignore.wav' not in body
+    assert all(f'name="{field}"'.encode() not in body for field in ('prompt', 'temperature', 'max_tokens'))
+
+
+@pytest.mark.parametrize('format', ['json', 'text'])
+@pytest.mark.parametrize('temperature', ['0', '0.25', '1'])
+async def test_transcription_options_and_text_projection(audio_worker, format, temperature):
+    worker, launches = audio_worker
+    seen = []
+
+    async def native(request):
+        seen.append(await request.aread())
+        return httpx.Response(200, json={'text': 'Příliš žluťoučký kůň.'})
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    result = await transcribe(data={'model': 'public', 'language': 'cs', 'prompt': 'Jména: Žižka',
+                                    'temperature': temperature, 'max_tokens': '42', 'response_format': format},
+                              files={'file': ('a.wav', wav_bytes())})
+    assert result.status_code == 200
+    if format == 'text':
+        assert result.headers['content-type'] == 'text/plain; charset=utf-8'
+        assert result.text == 'Příliš žluťoučký kůň.'
+    else:
+        assert result.json() == {'text': 'Příliš žluťoučký kůň.'}
+    [body] = seen
+    for field, value in {'prompt': 'Jména: Žižka', 'temperature': str(float(temperature)),
+                         'max_tokens': '42', 'response_format': 'json'}.items():
+        assert f'name="{field}"\r\n\r\n{value}\r\n'.encode() in body
+    assert launches == [('public', 'asr'), None]
+
+
+@pytest.mark.parametrize('extra', [
+    {'temperature': 'NaN'}, {'temperature': 'inf'}, {'temperature': '-0.1'},
+    {'temperature': '1.1'}, {'temperature': 'abc'}, {'temperature': ''},
+    {'max_tokens': '0'}, {'max_tokens': '-1'}, {'max_tokens': '1.5'},
+    {'max_tokens': '2147483648'}, {'max_tokens': 'invalid'}, {'max_tokens': ''},
+    {'prompt': 'a' * 4097}, {'prompt': 'a\0b'},
+])
+async def test_invalid_transcription_options_are_rejected_before_load(audio_worker, extra):
+    _, launches = audio_worker
+    result = await transcribe(data={'model': 'public', **extra}, files={'file': ('a.wav', wav_bytes())})
+    assert result.status_code == 400
+    assert not launches
 
 
 @pytest.mark.parametrize('variant,status', [

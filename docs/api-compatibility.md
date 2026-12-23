@@ -32,7 +32,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/v1/messages/count_tokens` | Count the prepared native chat input without generating output |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
-| POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
+| POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` or plain text |
 | POST | `/v1/audio/speech` | Text synthesis to a complete `audio/wav` response |
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
@@ -159,10 +159,15 @@ curl -sS http://127.0.0.1:54800/v1/audio/transcriptions \
 
 Register a main GGUF and its matching audio projector in the usual model
 TOML. TLlama checks the loaded worker for audio input. The multipart request
-accepts optional `language`, `response_format=json` and `stream=false`.
-Version one accepts mono PCM16 WAV at 8–48 kHz, up to 60 seconds and a
-6 MiB multipart body. The response is `{"text":"…"}`. Transcripts and
-supported languages depend on the loaded model.
+accepts optional `language`, `prompt` (transcription context or instruction),
+`temperature` (0–1) and the TLlama extension `max_tokens` (positive integer,
+limits generated tokens). Omitted sampling fields preserve native/model
+defaults. Prompt interpretation depends on the loaded model's ASR template.
+Use `response_format=json` (default, `{"text":"…"}`) or `response_format=text`
+(plain UTF-8 text); TLlama obtains the same native JSON transcription in both
+cases. Only `stream=false` is supported. Input is mono PCM16 WAV at 8–48 kHz,
+up to 60 seconds and a 6 MiB multipart body. Transcripts and supported
+languages depend on the loaded model.
 
 ## File speech synthesis
 
