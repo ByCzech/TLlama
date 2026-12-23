@@ -1,8 +1,10 @@
 """Bounded multipart and WAV validation for public audio requests."""
 
 import struct
+from typing import Literal
 
 from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, ValidationError
 from python_multipart.exceptions import FormParserError
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -10,6 +12,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 MAX_ASR_BYTES = 6 * 1024 * 1024
 MAX_ASR_SECONDS = 60
+MAX_SPEECH_BYTES = 32 * 1024
 _ASR_FIELDS = {'model', 'language', 'response_format', 'stream'}
 
 
@@ -107,3 +110,40 @@ async def read_transcription(request):
         return model, fields, wav
     finally:
         await form.close()
+
+
+class SpeechRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
+
+    model: str = Field(min_length=1, max_length=4096)
+    input: str = Field(min_length=1, max_length=4096)
+    voice: str | None = Field(default=None, min_length=1, max_length=128)
+    response_format: Literal['wav'] = 'wav'
+    speed: StrictFloat = Field(default=1.0, ge=1.0, le=1.0)
+    stream: StrictBool = False
+
+
+async def read_speech(request):
+    media_type = request.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+    if media_type != 'application/json':
+        raise HTTPException(415, 'Speech synthesis requires application/json')
+    data = bytearray()
+    async for chunk in limited_body(request, MAX_SPEECH_BYTES):
+        data.extend(chunk)
+    try:
+        fields = SpeechRequest.model_validate_json(data)
+    except ValidationError as exc:
+        details = ', '.join(f"{'.'.join(map(str, error['loc'])) or 'body'}: {error['msg']}"
+                            for error in exc.errors(include_input=False, include_url=False))
+        raise HTTPException(400, details) from exc
+    model = fields.model.strip()
+    if not model or '\0' in model or not fields.input.strip() or '\0' in fields.input:
+        raise HTTPException(400, 'Speech synthesis requires a model name and non-empty input')
+    if fields.stream:
+        raise HTTPException(400, 'Speech synthesis supports only a complete WAV response')
+    payload = {'input': fields.input, 'response_format': 'wav', 'stream': False}
+    if fields.voice is not None:
+        if not fields.voice.strip() or '\0' in fields.voice:
+            raise HTTPException(400, 'Speech voice must be a non-empty name')
+        payload['voice'] = fields.voice
+    return model, payload

@@ -313,8 +313,9 @@ Local additions use `create`; `rebuildrepo` has been removed. See [model-reposit
 Embedding and Decision models have their own admission/capability contracts;
 a generation endpoint does not automatically work on every GGUF architecture.
 Image requests require the configured projector and live runtime support.
-File transcription is available at `/v1/audio/transcriptions`. Audio synthesis,
-`/v1/responses`, `/v1/completions`, full Ollama parity and REPL conversation
+File audio uses `/v1/audio/transcriptions` for transcription and
+`/v1/audio/speech` for synthesis. `/v1/responses`, `/v1/completions`,
+full Ollama parity and REPL conversation
 persistence remain separate work. Native TOML create is not an Ollama
 Modelfile parser or a full implementation of Ollama's structured create body.
 

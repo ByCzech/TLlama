@@ -17,6 +17,7 @@ from typing import AsyncIterator, Mapping, Any
 
 import httpx
 
+from tllama.audio_input import pcm16_wav
 from tllama.worker_config import WorkerLaunchSpec
 from tllama.runtime_fingerprint import evaluate_runtime_fingerprint, RuntimeFingerprintMismatch
 from tllama.worker_ipc import WorkerCredentials, runtime_directory
@@ -527,11 +528,11 @@ class NativeWorker:
         return payload
 
     @asynccontextmanager
-    async def _response(self, path: str, body: dict | None = None, **request_options):
+    async def _response(self, path: str, body: dict | None = None, *, method: str = "POST", **request_options):
         async with self._slot:
             self._check_ready()
             try:
-                async with self._client.stream("POST", path, json=body, **request_options) as response:
+                async with self._client.stream(method, path, json=body, **request_options) as response:
                     if response.status_code >= 400:
                         await self._json_body(response)
                     yield response
@@ -589,6 +590,36 @@ class NativeWorker:
         if not isinstance(text, str):
             raise WorkerProtocolError('Native transcription lacks a text result')
         return text
+
+    async def speech(self, payload: Mapping[str, Any]) -> bytes:
+        self._require_mode(embedding=False)
+        async with self._response('/v1/models', method='GET') as response:
+            models = (await self._json_body(response)).get('data')
+        if not isinstance(models, list):
+            raise WorkerProtocolError('Native model listing lacks a data array')
+        model = next((item for item in models if isinstance(item, dict) and item.get('id') == self.spec.alias), None)
+        if model is None:
+            raise WorkerProtocolError('Native model listing lacks the loaded alias')
+        architecture = model.get('architecture')
+        outputs = architecture.get('output_modalities') if isinstance(architecture, dict) else None
+        if not isinstance(outputs, list) or 'audio' not in outputs:
+            raise WorkerRequestError(400, 'This model does not support audio output')
+
+        wav = bytearray()
+        body = {**payload, 'model': self.spec.alias}
+        async with self._response('/v1/audio/speech', body) as response:
+            media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+            if media_type not in ('audio/wav', 'audio/x-wav'):
+                raise WorkerProtocolError('Native speech response is not a WAV file')
+            async for chunk in response.aiter_bytes():
+                if len(wav) + len(chunk) > _MAX_RESPONSE:
+                    raise WorkerProtocolError('Native speech response exceeded the WAV size limit')
+                wav.extend(chunk)
+        try:
+            pcm16_wav(wav)
+        except ValueError as exc:
+            raise WorkerProtocolError(f'Native speech returned an invalid WAV: {exc}') from exc
+        return bytes(wav)
 
     async def chat(self, payload: Mapping[str, Any]) -> dict:
         self._require_mode(embedding=False)

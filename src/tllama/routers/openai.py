@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from tllama.schemas.openai import ChatCompletionRequest
 from tllama.backend import model_manager
 from tllama.native_routes import serve_native
@@ -6,7 +6,7 @@ from tllama.schemas.embeddings import OpenAIEmbeddingRequest
 from tllama.native_embeddings import embedding_response
 from tllama.schemas.decision import DecisionRequest
 from tllama.native_decision import decision_response
-from tllama.native_audio import transcription_response
+from tllama.native_audio import speech_response, transcription_response
 
 router = APIRouter(prefix="/v1", tags=["OpenAI API"])
 
@@ -41,6 +41,11 @@ async def embeddings(request: OpenAIEmbeddingRequest, http_request: Request):
 @router.post('/audio/transcriptions')
 async def transcriptions(http_request: Request):
     return await transcription_response(http_request, model_manager)
+
+
+@router.post('/audio/speech', response_class=Response)
+async def speech(http_request: Request):
+    return await speech_response(http_request, model_manager)
 
 
 @router.post('/systemone', tags=['Decision API extension'], openapi_extra={

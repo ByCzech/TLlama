@@ -28,6 +28,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
+| POST | `/v1/audio/speech` | Text synthesis to a complete `audio/wav` response |
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
 `/v1/responses` and `/v1/completions` are not implemented.
@@ -58,6 +59,22 @@ accepts optional `language`, `response_format=json` and `stream=false`.
 Version one accepts mono PCM16 WAV at 8–48 kHz, up to 60 seconds and a
 6 MiB multipart body. The response is `{"text":"…"}`. Transcripts and
 supported languages depend on the loaded model.
+
+## File speech synthesis
+
+```bash
+curl --fail-with-body -sS http://127.0.0.1:54800/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"MODEL","input":"Hello, world!","voice":"female"}' \
+  -o speech.wav
+```
+
+Use a model and matching projector that advertise audio output. Voices are
+model-specific. Omit `voice` to use the native default for that model.
+The request supports up to 4096 characters in `input` and a 32 KiB JSON
+body. It accepts `response_format=wav`, `speed=1` and `stream=false`.
+The complete mono PCM16 WAV is validated before sending it, with the
+model's original sample rate and a 16 MiB response limit.
 
 ## Generation and chat
 

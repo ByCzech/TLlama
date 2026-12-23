@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import wave
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -158,3 +159,107 @@ async def test_asr_disconnect_releases_lease_and_native_transport(audio_worker):
     assert not worker._slot.locked() and launches[-1] is None
     result = await transcribe(data={'model': 'public'}, files={'file': ('a.wav', wav_bytes())})
     assert result.json() == {'text': 'next'}
+
+
+async def speak(**kwargs):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        return await client.post('/v1/audio/speech', **kwargs)
+
+
+def native_model(*outputs):
+    return httpx.Response(200, json={'data': [
+        {'id': 'private', 'architecture': {'output_modalities': list(outputs)}},
+    ]})
+
+
+async def test_speech_preserves_complete_native_wav(audio_worker):
+    worker, launches = audio_worker
+    wav = wav_bytes(rate=24000)
+    calls = []
+
+    async def native(request):
+        calls.append((request.method, request.url.path))
+        if request.url.path == '/v1/models':
+            return native_model('text', 'audio')
+        assert json.loads(await request.aread()) == {'model': 'private', 'input': 'Hello!',
+                                                    'voice': 'female', 'response_format': 'wav', 'stream': False}
+        return httpx.Response(200, headers={'content-type': 'audio/wav'}, content=wav)
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    result = await speak(json={'model': 'public', 'input': 'Hello!', 'voice': 'female', 'speed': 1})
+    assert result.status_code == 200 and result.headers['content-type'] == 'audio/wav'
+    assert result.content == wav
+    assert calls == [('GET', '/v1/models'), ('POST', '/v1/audio/speech')]
+    assert launches == [('public', 'tts'), None]
+
+
+@pytest.mark.parametrize('extra', [
+    {'input': '   '}, {'input': 'a' * 4097}, {'response_format': 'mp3'},
+    {'speed': 2}, {'speed': True}, {'stream': True}, {'voice': ' '}, {'instructions': 'sing'},
+])
+async def test_speech_rejects_unsupported_input_before_acquiring_worker(audio_worker, extra):
+    _, launches = audio_worker
+    result = await speak(json={'model': 'public', 'input': 'Hello!', **extra})
+    assert result.status_code == 400
+    assert launches == []
+
+
+@pytest.mark.parametrize('response_type', ['bad-wav', 'wrong-mime', 'too-large', 'no-audio', 'native-error'])
+async def test_speech_checks_native_capabilities_and_output(audio_worker, monkeypatch, response_type):
+    worker, launches = audio_worker
+    native_calls = []
+    wav = wav_bytes()
+    if response_type == 'too-large':
+        monkeypatch.setattr('tllama.worker._MAX_RESPONSE', len(wav) - 1)
+
+    def native(request):
+        native_calls.append(request.url.path)
+        if request.url.path == '/v1/models':
+            return native_model('text' if response_type == 'no-audio' else 'audio')
+        if response_type == 'native-error':
+            return httpx.Response(400, json={'error': {'message': 'Unknown voice'}})
+        return httpx.Response(200, headers={'content-type': 'application/json' if response_type == 'wrong-mime' else 'audio/wav'},
+                              content=wav[:-2] if response_type == 'bad-wav' else wav)
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    result = await speak(json={'model': 'public', 'input': 'Hello!'})
+    assert result.status_code == (400 if response_type in ('no-audio', 'native-error') else 500)
+    assert native_calls == (['/v1/models'] if response_type == 'no-audio' else ['/v1/models', '/v1/audio/speech'])
+    assert launches[-1] is None
+    assert not worker._slot.locked()
+
+
+async def test_speech_disconnect_during_native_response(audio_worker):
+    worker, launches = audio_worker
+    started = asyncio.Event()
+    wav = wav_bytes()
+    runs = 0
+
+    class BlockingWav(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield wav[:16]
+            started.set()
+            await asyncio.Future()
+
+    async def native(request):
+        nonlocal runs
+        if request.url.path == '/v1/models':
+            return native_model('audio')
+        runs += 1
+        if runs == 1:
+            return httpx.Response(200, headers={'content-type': 'audio/wav'}, stream=BlockingWav())
+        return httpx.Response(200, headers={'content-type': 'audio/wav'}, content=wav)
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    request = httpx.Request('POST', 'http://test/v1/audio/speech', json={'model': 'public', 'input': 'Hello!'})
+    messages = asyncio.Queue()
+    await messages.put({'type': 'http.request', 'body': request.read()})
+    scope = {'type': 'http', 'method': 'POST', 'path': '/v1/audio/speech',
+             'headers': [(key.lower(), value) for key, value in request.headers.raw]}
+    response = asyncio.create_task(openai.speech(Request(scope, messages.get)))
+    await asyncio.wait_for(started.wait(), 2)
+    await messages.put({'type': 'http.disconnect'})
+    with pytest.raises(ClientDisconnect):
+        await asyncio.wait_for(response, 2)
+    assert launches[-1] is None and not worker._slot.locked()
+    assert (await speak(json={'model': 'public', 'input': 'Hello again!'})).content == wav
