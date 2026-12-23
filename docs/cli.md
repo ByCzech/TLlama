@@ -63,6 +63,10 @@ are ignored. Invalid or unreadable files are errors.
 GGUF shards, its projector and any configured LoRA adapter. A shared file counts
 once within a definition and contributes to each definition that needs it.
 This is separate from the running RAM/VRAM accounting shown by `ps`.
+`show` lists the complete ordered paths of every GGUF component, including
+all shards of a split model, projector or draft. In JSON, the original
+`model_definition.artifacts` first-path mapping is preserved;
+`artifact_files` adds the array of paths for each role.
 
 The displayed `ID` is the first 12 hexadecimal characters of the API `digest`:
 

@@ -881,6 +881,21 @@ class ModelManager:
             role: resolve_repo_relative_path(model, self.models_dir, repository=self.repository).relative_to(self.repository.root).as_posix()
             for role, model, source in spec.components if model is not None}}
 
+    async def model_component_files(self, artifacts):
+        """Expand the declared GGUF components for show, using validated order."""
+        def inspect():
+            result = {}
+            for role, relative in artifacts.items():
+                path = resolve_repo_relative_path(relative, self.models_dir, repository=self.repository)
+                try:
+                    files = gguf_files(path, self._read_metadata_for_path, self.models_dir,
+                                       repository=self.repository)
+                except (ValueError, OSError) as exc:
+                    raise TomlModelError(f'{role}: {exc}') from exc
+                result[role] = [file.relative_to(self.repository.root).as_posix() for file in files]
+            return result
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
+
     def _model_artifacts(self, spec, target_path, source, *, metadata=None):
         projector = self.resolve_mmproj_path(spec, str(source))
         draft = self.resolve_draft_path(spec, source)

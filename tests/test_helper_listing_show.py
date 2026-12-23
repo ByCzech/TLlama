@@ -67,6 +67,9 @@ def test_show_has_repo_relative_artifacts_and_verbatim_toml(listing_repo, name):
     role = name if name in {'mmproj', 'draft'} else 'main'
     expected = repo.refs if name == 'full' else {name if role != 'main' else 'llm': repo.refs[name if role != 'main' else 'llm']}
     assert data['model_definition'] == {'type': role, 'artifacts': expected}
+    assert data['artifact_files'] == {
+        component: [path.relative_to(repo.manager.repository.root).as_posix()
+                    for path in repo.paths[component]] for component in expected}
     assert all(not Path(path).is_absolute() for path in data['model_definition']['artifacts'].values())
     assert data['modelfile'] == repo.manager.read_model_definition(name)
     assert parse_model_toml(data['modelfile']).model_type == role
@@ -76,6 +79,23 @@ def test_show_has_repo_relative_artifacts_and_verbatim_toml(listing_repo, name):
         assert data['model_info']['general.architecture'] == ('clip' if role == 'mmproj' else 'qwen3')
     elif name == 'full':
         assert 'completion' in data['capabilities'] and 'vision' in data['capabilities']
+    assert repo.manager.native_snapshot() == []
+
+
+def test_show_lists_each_main_shard_in_order(listing_repo, tmp_path):
+    repo = listing_repo
+    from tllama.cli_output import show_text
+    paths, ref = publish(repo.manager, tmp_path, 'llama', count=3)
+    create_definition(repo.manager, 'split-main', reference('llm', ref), {})
+    response = repo.client.post('/api/show', json={'model': 'split-main'})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    expected = [path.relative_to(repo.manager.repository.root).as_posix() for path in paths]
+    assert data['model_definition']['artifacts'] == {'llm': ref}
+    assert data['artifact_files'] == {'llm': expected}
+    output = show_text('split-main', data)
+    assert 'LLM paths (repository-relative, 3 shards):' in output
+    assert [line.strip() for line in output.splitlines() if line.strip() in expected] == expected
     assert repo.manager.native_snapshot() == []
 
 
@@ -152,6 +172,9 @@ def test_show_fallback_still_describes_helper_role(listing_repo, monkeypatch):
     assert response.status_code == 200
     data = response.json()
     assert data['model_definition'] == {'type': 'draft', 'artifacts': {'draft': listing_repo.refs['draft']}}
+    assert data['artifact_files'] == {
+        'draft': [path.relative_to(listing_repo.manager.repository.root).as_posix()
+                  for path in listing_repo.paths['draft']]}
     assert data['capabilities'] == [] and data['template'] == ''
 
 

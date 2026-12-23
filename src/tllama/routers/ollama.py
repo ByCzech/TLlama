@@ -130,6 +130,8 @@ async def show_model_info(request: ShowRequest):
         metadata_info['model_definition'] = model_info.get('model_definition', {'type': 'main', 'artifacts': {}})
 
     definition_info = metadata_info.get('model_definition', {'type': 'main', 'artifacts': {}})
+    artifact_files = (await model_manager.model_component_files(definition_info['artifacts'])
+                      if definition_info['artifacts'] else {})
     helper = definition_info['type'] != 'main'
     template = '' if helper else metadata_info.get("template") or ''
 
@@ -212,6 +214,7 @@ async def show_model_info(request: ShowRequest):
         "projector_info": metadata_info.get("projector_info") or {},
         "capabilities": capabilities,
         "model_definition": definition_info,
+        "artifact_files": artifact_files,
         **diagnostics,
     }
 

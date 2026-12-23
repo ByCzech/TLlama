@@ -144,8 +144,19 @@ def show_text(model, data, field=None):
             raise ClientError('Server returned invalid model definition details.')
         kind = definition['type']
         extra += [f'Type: {kind}']
-        extra += [f'{role.upper()} path (repository-relative): {path}'
-                  for role, path in definition['artifacts'].items()]
+        files = data.get('artifact_files')
+        if files is not None and (not isinstance(files, dict) or files.keys() != definition['artifacts'].keys()
+                or any(not isinstance(paths, list) or not paths
+                       or any(not isinstance(path, str) or not path for path in paths)
+                       or paths[0] != definition['artifacts'][role] for role, paths in files.items())):
+            raise ClientError('Server returned invalid model artifact files.')
+        for role, path in definition['artifacts'].items():
+            paths = files[role] if files is not None else [path]
+            if len(paths) == 1:
+                extra.append(f'{role.upper()} path (repository-relative): {path}')
+            else:
+                extra.append(f'{role.upper()} paths (repository-relative, {len(paths)} shards):')
+                extra.extend(f'  {part}' for part in paths)
         if kind != 'main':
             capabilities = 'none (helper model)'
             extra += [f'Usage: attach to a main model using its [{kind}].model reference.']
