@@ -115,6 +115,9 @@ Set a request option; repeatable, with the last value for a key winning.
 VALUE uses JSON syntax, for example num_ctx=32768 or temperature=0.7.
 Load-time options are included in the first interactive preload, avoiding
 a default-context load followed by a reload merely to change the context.
+For example, --option num_parallel=2 --option num_ctx=4096 requests two
+text generation slots of 4096 tokens each. The slot count defaults to the
+daemon/model setting (normally 1).
 .TP
 .B run MODEL --image FILE
 Attach a client-local image to a vision chat prompt; repeat for multiple
@@ -204,7 +207,8 @@ Ctrl+C cancellation does not notify.
 .SH PROCESS DIAGNOSTICS
 ps --json returns the compact server summary. ps --detailed --json requests
 the complete TLlama memory and lifecycle diagnostics. ps --detailed displays
-the host buffer breakdown and available process memory residency.
+the slot capacity, active and waiting requests, host buffer breakdown and
+available process memory residency.
 .SH INTERACTIVE HISTORY
 REPL inputs persist separately per server and model in XDG_STATE_HOME/tllama/history
 (normally ~/.local/state/tllama/history). Files are private to the user.

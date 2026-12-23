@@ -53,8 +53,14 @@ Warn about an unaudited native runtime or require an exact supported version
 with strict.
 .TP
 .B --context-length N, --gpu-layers N
-Set context size and GPU offload defaults. A context size of 0 uses the
-trained maximum. A GPU layer count of -1 offloads all layers.
+Set context size per inference slot and GPU offload defaults. A context
+size of 0 uses the trained maximum. A GPU layer count of -1 offloads all layers.
+.TP
+.B --parallel N
+Set the default number of text generation slots per worker (1 by default).
+N must be a positive integer. A model's [runtime].parallel can override it.
+The total native context is sized for all slots. Additional requests wait
+when capacity is occupied.
 .TP
 .B --threads N, --threads-batch N, --batch-size N, --ubatch-size N
 Set evaluation threads, prompt evaluation threads, and logical and physical

@@ -646,7 +646,14 @@ class NativeResidency:
                     if key in entry.definition.metadata},
                 'context_length':(worker.props or {}).get('default_generation_settings', {}).get('n_ctx') if entry.loaded else None,
                 **({'memory': worker.memory_snapshot(),
-                    'expires_never': not entry.retired and entry.keep_alive is None}
+                    'expires_never': not entry.retired and entry.keep_alive is None,
+                    'slots': {
+                        'configured': entry.definition.resolved.launch.parallel,
+                        'effective': (worker.props or {}).get('total_slots') if entry.loaded else None,
+                        'active': getattr(worker, 'active_requests', None),
+                        'waiting': getattr(worker, 'waiting_requests', None),
+                        'requested_context': entry.definition.resolved.launch.n_ctx,
+                    }}
                    if detailed else {'memory_sizes': worker.memory_sizes()}),
             })
         return result

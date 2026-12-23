@@ -69,3 +69,16 @@ def test_ps_forever_uses_explicit_state_even_with_compatibility_timestamp():
     assert 'forever' in processes_text({'models': [{**row, 'expires_never': True}]})
     assert timestamp_text(row['expires_at']) in processes_text({'models': [{**row, 'expires_never': False}]})
     assert timestamp_text(row['expires_at']) in processes_text({'models': [row]})
+
+
+
+def test_ps_detailed_displays_worker_slot_capacity():
+    from tllama.cli_output import processes_text
+
+    model = {'name': 'demo', 'slots': {'configured': 4, 'effective': 4, 'active': 4, 'waiting': 1,
+                                      'requested_context': 4096}, 'context_length': 4096}
+    data = {'models': [model]}
+    assert '4 effective / 4 configured, 4 active, 1 waiting' in processes_text(data, detailed=True)
+    assert 'SLOTS:' not in processes_text(data)
+    model['slots']['effective'] = None
+    assert 'unknown effective / 4 configured' in processes_text(data, detailed=True)

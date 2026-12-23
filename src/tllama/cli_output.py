@@ -109,6 +109,12 @@ def processes_text(data, *, decimal_units=False, detailed=False):
         name = model.get('name') or model.get('model', '-')
         lines = [f'NAME: {name}  ID: {_id(model)}', _table(headers, [row])]
         if detailed:
+            slots = model.get('slots')
+            if slots:
+                fields = [number_text(slots[key]) if type(slots.get(key)) is int else 'unknown'
+                          for key in ('effective', 'configured', 'active', 'waiting')]
+                lines.append(f'  SLOTS: {fields[0]} effective / {fields[1]} configured, '
+                             f'{fields[2]} active, {fields[3]} waiting')
             lines.extend(_memory_details(inference, residency, decimal_units=decimal_units))
         blocks.append('\n'.join(lines))
     return '\n\n'.join(blocks) if blocks else _table(['NAME', 'ID', *headers], [])

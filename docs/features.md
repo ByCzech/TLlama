@@ -310,9 +310,9 @@ resolved. See [memory reporting](native-memory.md) and [runtime audit](runtime-a
 | FIM | Literal prefix/suffix with model token metadata and configurable order; protocol support is separate from completion quality |
 | Local and remote CLI | Interactive and one-shot use, stdin, model management, JSON output, reasoning display and locale-aware human statistics |
 
-These are useful shared capabilities, not all exclusive to TLlama. The current
-service has one native inference slot per worker; it does not advertise parallel
-batch serving within that worker. File audio uses `/v1/audio/transcriptions`
+These are useful shared capabilities, not all exclusive to TLlama. Text
+generation workers support a configurable number of parallel inference slots,
+with one slot by default and queued requests above capacity. File audio uses `/v1/audio/transcriptions`
 and `/v1/audio/speech`. `/v1/responses`, `/v1/completions`
 and full Ollama compatibility remain separate work. The [API guide](api-compatibility.md)
 and [runtime audit](runtime-audit-070.md) specify the actual surface and tested scope.

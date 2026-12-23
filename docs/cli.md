@@ -152,8 +152,8 @@ newline. `show --modelfile` returns TOML, not an Ollama Modelfile conversion.
 `PLACEMENT`, `DEVICE`, `HOST EXTRA`, context, runner and expiry. `HOST EXTRA`
 is the capacity of auxiliary host buffers, for example mapped input weights
 or staging buffers. It is separate from allocated memory for inference.
-`tllama ps --detailed` adds host components and available per-device process
-residency. `tllama ps --json` returns Ollama-compatible sizes, and
+`tllama ps --detailed` adds slot capacity, active and waiting native requests,
+host components and available per-device process residency. `tllama ps --json` returns Ollama-compatible sizes, and
 `tllama ps --detailed --json` includes the memory and lifecycle diagnostics. Worker expiry
 is shown as `forever` when the daemon identifies a model held indefinitely.
 
@@ -435,6 +435,24 @@ An existing resident model with incompatible settings may still require a new
 generation, and expiry, unloading or zero keep-alive can require later loads.
 This shortcut avoids the default-then-custom-context sequence; it is not a
 promise that every session will perform exactly one physical load.
+
+### Configure parallel inference
+
+```sh
+tllama run MODEL --option num_parallel=2 --option num_ctx=4096
+tllama ps --detailed
+```
+
+This loads two slots, each with a requested context of 4096. One-shot
+`run` requests can supply the same options. An explicit slot change drains
+the previous worker before replacement. Other clients can use the configured
+resident slots without supplying the option. The slot count is a TLlama Ollama
+API extension and can also be supplied as `options.num_parallel`. For native
+OpenAI chat requests, set the count in server/model configuration or preload
+the model first through the Ollama-compatible API.
+
+See [parallel slots and context](native-config.md#parallel-slots-and-context)
+for configuration precedence and memory implications.
 
 ### Preparation and terminal input
 

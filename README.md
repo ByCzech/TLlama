@@ -256,6 +256,11 @@ changes it in the REPL. The option is retained for subsequent requests without
 rewriting the model definition. `--option KEY=VALUE` is repeatable; each VALUE
 uses JSON syntax, so numeric values can be written directly as above.
 
+For text generation, configure parallel slots in server/model TOML or use
+`tllama run MODEL --option num_parallel=2 --option num_ctx=4096`. Context
+is measured per slot and the default is one slot per worker. Detailed status
+is available through `tllama ps --detailed`.
+
 This gives the HTTP client direct controls as well as persistent preferences;
 it does not change server defaults or model definitions. See the
 [client configuration example](examples/client.toml) and [CLI guide](docs/cli.md).

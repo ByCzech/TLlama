@@ -10,11 +10,17 @@ Request values override model TOML, then global settings, without writing either
 Load controls use the same immutable generation ownership as TOML changes:
 a changed effective configuration retires the old worker, existing leases drain,
 and new requests acquire the replacement. The same effective settings reuse it.
-Omitting a previously supplied override returns to TOML/environment defaults.
+Omitting a previously supplied override returns to TOML/environment defaults,
+except for an explicit `num_parallel` and any `num_ctx` supplied together
+with it. That pair persists in the resident generation until an explicit
+replacement, model definition change, expiry or unload. A request can still
+override the context for its own launch. A new explicit slot count without a
+context uses the configured model/server context.
 
 | Ollama option | Native setting / behavior | Reload |
 | --- | --- | --- |
-| `num_ctx` | `n_ctx`, `--ctx-size`; 0 uses the trained context | On change |
+| `num_ctx` | `n_ctx` per slot; native `--ctx-size` is the total, 0 selects automatic trained context | On change |
+| `num_parallel` (TLlama extension) | `parallel`, positive integer slot count for text generation | On change, after draining the previous worker |
 | `num_batch` | `n_batch` and `n_ubatch`, matching the Ollama runner | On change |
 | `num_gpu` | -1 selects native auto/fit, 0 forces CPU with offload disabled, positive values set layer count | On change |
 | `main_gpu` | `--main-gpu`; native split-mode semantics apply, not a backend selector | On change |
@@ -42,7 +48,7 @@ A positive GPU count conflicting with explicit `device=none` returns an error.
 An invalid request override does not retire an existing working generation.
 
 Integer and boolean options are validated without coercing strings, fractions or
-booleans into integers. Native int32 limits apply. Batch sizes must be positive;
+booleans into integers. Native int32 limits apply. Batch sizes and slot counts must be positive;
 context/main-GPU indices nonnegative; GPU count at least -1; draft count
 nonnegative; keep/repeat window at least -1. Sampling uses TLlama's existing
 native validation. Errors are HTTP 400 before preload/unload or inference.

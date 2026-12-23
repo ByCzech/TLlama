@@ -22,10 +22,11 @@ process. Missing device selection defers backend selection until worker startup.
 | Setting | Native migration policy |
 |---|---|
 | `device` | Model TOML `[runtime].device` > global daemon configuration > automatic backend priority |
-| Context | Request `num_ctx` > TOML `n_ctx` > global context; global default 0 = trained maximum |
+| Context | Request `num_ctx` > TOML `n_ctx` > global context per slot; global default 0 = trained maximum |
+| Parallel slots (text generation) | Request `num_parallel` > model TOML `parallel` > daemon setting; default 1 |
 | GPU layers | Explicit placement retains default `all`; automatic placement fits unset GPU layer count natively; explicit counts retained on GPU attempts |
 | CPU | `device=none` forces layers 0, operation/KV/projector offload disabled; explicit contradictory offload rejected |
-| Fit / parallel / context shift | Fit: automatic policy unless `[runtime].fit` overrides it; CPU off / 1 / off unless runtime `context_shift` or request `num_keep` enables it |
+| Fit / context shift | Fit: automatic policy unless `[runtime].fit` overrides it; CPU off; context shift off unless runtime `context_shift` or request `num_keep` enables it |
 | Flash attention | Off unless configured; supplied model profiles remain on |
 | Batch / ubatch | 512 / 512 unless configured |
 | Threads | Omitted when unset: native automatic policy, replacing the binding's thread defaults |
@@ -56,7 +57,8 @@ a shell; paths and serialized values stay individual argv elements.
 | TLlama runtime setting | Native CLI | Scope |
 |---|---|---|
 | Model / projector / active draft paths | `--model`, `--mmproj`, `--spec-draft-model` | Resolved storage paths; draft only for DFlash |
-| `device`, `n_gpu_layers`, `n_ctx` | `--device`, `--n-gpu-layers`, `--ctx-size` | Load |
+| `device`, `n_gpu_layers` | `--device`, `--n-gpu-layers` | Load |
+| `n_ctx`, `parallel` | `--ctx-size` (total), `--parallel` | Load; context per slot in TLlama |
 | `fit_target_mib` | `--fit-target` | Load; nonnegative integer MiB, broadcast to all devices |
 | `fit` | `--fit on/off` | Load; optional boolean override, CPU attempts always off |
 | `type_k`, `type_v`, `flash_attn` | `--cache-type-k`, `--cache-type-v`, `--flash-attn on/off` | Load |
@@ -98,6 +100,28 @@ is not emulated. Scaled LoRA paths containing ':' cannot be represented by this
 pinned parser and are refused. CSV quotes/commas in other paths/metadata strings
 are escaped. KV override keys/strings must fit the native 127-byte UTF-8 fields.
 TOML round-trip content is retained; resolving does not rewrite supplied files.
+
+## Parallel slots and context
+
+`parallel` is a positive integer. An explicit `n_ctx` is the requested
+context per slot. For example, `parallel=2` and `n_ctx=4096` launch with
+`--parallel 2 --ctx-size 8192`. The total must fit the native int32 CLI
+parameter. With `n_ctx=0`, native fitting can select the total automatically;
+when fitting is disabled TLlama uses GGUF trained context times the slot count.
+If trained context is unavailable for a multi-slot launch without fit, set
+`n_ctx` explicitly. The native runtime may align or cap context. The effective
+per-slot context and slot count are read from `/props` at readiness.
+
+Each independent worker has its own slot count. A projector or draft in the same
+process shares those slots. Embedding and Decision workers use one slot; an
+explicit model or request setting above 1 is rejected for these modes. A global
+default above 1 applies to generation workers. The initial qualification covers
+text chat and completion.
+
+Each additional slot can increase K/V cache and compute buffer requirements.
+Use `tllama ps --detailed` to see effective context, slots and memory. See
+[daemon settings](daemon.md#server-toml-and-cli-reference) and
+[client load controls](ollama-options.md).
 
 ## Native fit memory margin
 

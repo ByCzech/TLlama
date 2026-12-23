@@ -489,6 +489,12 @@ async def test_public_parallel_preload_queue_and_cancel_preserves_sibling(public
         await wait_until(lambda: len([r for r in records(root, 'requests')
                          if r['path'] == '/v1/chat/completions']) == 2)
         assert not any(stream.done() for stream in streams)
+        [stats] = (await client.get('/api/ps?detailed=1')).json()['models']
+        assert stats['pid'] == pid and stats['context_length'] == 2048
+        assert stats['slots'] == {'configured': 2, 'effective': 2, 'active': 2, 'waiting': 1,
+                                  'requested_context': 2048}
+        [compact] = (await client.get('/api/ps')).json()['models']
+        assert 'slots' not in compact
         await queue.put({'type': 'http.disconnect'})
         with pytest.raises(ClientDisconnect):
             await asyncio.wait_for(queued, 2)
