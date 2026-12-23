@@ -94,6 +94,7 @@ class _Generation:
     exit_recorded: bool = False
     devices: frozenset[str] = field(default_factory=frozenset)
     last_used: float = 0
+    slot_overrides: dict = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -144,6 +145,7 @@ class NativeResidency:
         self._entries: dict[int, _Generation] = {}
         self._current: dict[str, _Generation] = {}
         self._intents: set[_Intent] = set()
+        self._slot_changes: dict[str, _Intent] = {}
         self._closing = False
         self._shutdown_task: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -377,18 +379,43 @@ class NativeResidency:
     async def _forget_intent(self, intent):
         async with self._condition:
             self._intents.discard(intent)
+            if self._slot_changes.get(intent.name) is intent:
+                del self._slot_changes[intent.name]
+                self._condition.notify_all()
 
     async def _claim_intent(self, intent, num_ctx, keep_alive, operation, runtime_overrides):
         name = intent.name
+        explicit_slots = "parallel" in runtime_overrides
+        ignored_resident = retiring_resident = None
+        pinned_error = None
         while True:
-            self._ensure_open()
+            async with self._condition:
+                self._ensure_open()
+                if intent.aborted:
+                    raise ModelUnloaded(f"Model {name!r} was unloaded before admission")
+                if self._slot_changes.get(name, intent) is not intent:
+                    await self._condition.wait()
+                    continue
+                self._expire_locked()
+                resident = self._current.get(name) or retiring_resident
+                pinned = (resident.slot_overrides if resident is not None
+                          and resident is not ignored_resident and not explicit_slots else {})
+            overrides = {**pinned, **runtime_overrides}
+            if num_ctx is not None and "n_ctx" not in runtime_overrides:
+                overrides.pop("n_ctx", None)
             definition, entry = None, None
             transferred, admitted = False, False
             try:
                 try:
                     try:
-                        definition = await self._resolve(name, num_ctx, **({"runtime_overrides": runtime_overrides} if runtime_overrides else {}))
-                    except Exception:
+                        definition = await self._resolve(
+                            name, num_ctx, **({"runtime_overrides": overrides} if overrides else {}))
+                    except Exception as exc:
+                        if pinned:
+                            # Recheck the stored definition without the pin if
+                            # a changed model/config may have invalidated it.
+                            ignored_resident, pinned_error = resident, exc
+                            continue
                         if not runtime_overrides:
                             await self.unload(name)
                         raise
@@ -406,11 +433,30 @@ class NativeResidency:
                         self._ensure_open()
                         if intent.aborted:
                             raise ModelUnloaded(f"Model {name!r} was unloaded before admission")
+                        if self._slot_changes.get(name, intent) is not intent:
+                            continue
                         if intent.load_failure is not None and intent.load_failure[0].same_version(definition):
                             raise intent.load_failure[1]
                         self._expire_locked()
                         entry = self._current.get(name)
+                        # A concurrent preload can publish an override while the
+                        # definition is being resolved outside the residency lock.
+                        pin_owner = entry or retiring_resident
+                        current_pin = (pin_owner.slot_overrides if pin_owner is not None
+                                       and pin_owner is not ignored_resident and not explicit_slots else {})
+                        if current_pin != pinned or (pinned and pin_owner is not resident):
+                            continue
+                        if pinned and definition.fingerprint != resident.definition.fingerprint:
+                            ignored_resident = resident
+                            continue
+                        if (pinned_error is not None and pin_owner is not None and pin_owner is ignored_resident
+                                and definition.fingerprint == pin_owner.definition.fingerprint):
+                            raise pinned_error
+                        launch = definition.resolved.launch
                         if entry is not None and not entry.definition.same_version(definition):
+                            if pinned or explicit_slots or entry.definition.resolved.launch.parallel != launch.parallel:
+                                self._slot_changes[name] = intent
+                                retiring_resident = entry
                             self._retire(entry, "definition changed")
                             entry = None
                         if entry is not None and entry.loaded and entry.worker.state != "ready":
@@ -418,10 +464,23 @@ class NativeResidency:
                             if not entry.exit_recorded:
                                 self._record_failure(entry, "exit", entry.error)
                                 entry.exit_recorded = True
+                            if pinned:
+                                self._slot_changes[name] = intent
+                                retiring_resident = entry
                             self._retire(entry, "worker exited", force=True)
                             entry = None
                         if entry is None:
-                            launch = definition.resolved.launch
+                            predecessors = [previous for previous in self._entries.values()
+                                            if previous.definition.name == name and
+                                            previous.definition.resolved.launch.parallel != launch.parallel]
+                            if predecessors:
+                                if any(previous.state == "cleanup_failed" for previous in predecessors):
+                                    raise ModelCleanupError(f"Could not replace the previous worker for {name!r}")
+                                # Keep later callers from starting a competing
+                                # generation during this slot-count change.
+                                self._slot_changes[name] = intent
+                                await self._condition.wait()
+                                continue
                             devices = (worker_devices(launch) if self._device_mode and launch.device is not None
                                        else frozenset())
                             if self._device_mode and devices and not self._device_admission_locked(devices):
@@ -448,12 +507,19 @@ class NativeResidency:
                                       **({'before_attempt': lambda candidate: self._reserve_candidate(entry, candidate),
                                           'inventory_observer': self._observe_devices} if self._device_mode else {}))
                                       if launch.device is None else self._factory(launch))
-                            entry = _Generation(next(self._numbers), definition, worker)
+                            entry = _Generation(next(self._numbers), definition, worker, slot_overrides=pinned)
                             entry.devices, entry.last_used = devices, self._clock()
                             self._entries[entry.number] = entry
                             self._current[name] = entry
                             entry.load_task = self._owned(self._load_entry(entry))
                             transferred = True
+                        if explicit_slots:
+                            entry.slot_overrides = {"parallel": launch.parallel}
+                            if "n_ctx" in runtime_overrides or num_ctx is not None:
+                                entry.slot_overrides["n_ctx"] = launch.n_ctx
+                        if self._slot_changes.get(name) is intent:
+                            del self._slot_changes[name]
+                            self._condition.notify_all()
                         entry.refs += 1
                         admitted = True
                         intent.entry = entry

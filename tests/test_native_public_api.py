@@ -454,3 +454,96 @@ async def test_public_hardware_smoke_entry_point(public, valid, native_memory, m
         assert closed['directory_removed'] and not closed['residency']
     else:
         assert not records(root, 'launch')
+
+
+async def test_public_parallel_preload_queue_and_cancel_preserves_sibling(public, monkeypatch):
+    from dataclasses import replace
+    from starlette.requests import Request
+
+    manager, client, name, _ = public
+    original = manager._native._factory
+
+    def factory(spec):
+        worker = original(replace(spec, transport='tcp'))
+        stream = worker.chat_stream
+        worker.chat_stream = lambda body: stream({**body, 'stub': 'controlled'})
+        return worker
+
+    monkeypatch.setattr(manager._native, '_factory', factory)
+    loaded = await client.post('/api/chat', json={'model': name, 'messages': [],
+                               'options': {'num_parallel': 2, 'num_ctx': 2048}})
+    assert loaded.status_code == 200 and loaded.json()['done_reason'] == 'load'
+    worker = manager.test.ledger[0]
+    pid = worker.pid
+    root = manager.test.roots[0]
+    streams = [asyncio.create_task(client.post('/api/chat', json=request_body(name, '/api/chat', True)))
+               for _ in range(2)]
+    queue = asyncio.Queue()
+    request = OllamaChatRequest(**request_body(name, '/api/chat'))
+    http = Request({'type': 'http'}, queue.get)
+    queued = None
+    try:
+        await wait_until(lambda: worker.active_requests == 2)
+        queued = asyncio.create_task(serve_native(manager, request, api='ollama', http_request=http))
+        await wait_until(lambda: worker.waiting_requests == 1)
+        await wait_until(lambda: len([r for r in records(root, 'requests')
+                         if r['path'] == '/v1/chat/completions']) == 2)
+        assert not any(stream.done() for stream in streams)
+        await queue.put({'type': 'http.disconnect'})
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(queued, 2)
+        assert worker.waiting_requests == 0
+        assert manager.native_snapshot()[0]['leases'] == 2
+
+        streams[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await streams[0]
+        await wait_until(lambda: (root / 'cancelled').exists())
+        assert not streams[1].done()
+        followup = await asyncio.wait_for(client.post('/v1/chat/completions',
+                                      json=request_body(name, '/v1/chat/completions')), 2)
+        assert followup.status_code == 200
+        assert followup.json()['choices'][0]['message']['content'] == 'Ahoj světe'
+        assert worker.active_requests == 1
+        (root / 'release').touch()
+        result = await asyncio.wait_for(streams[1], 2)
+        assert result.status_code == 200 and json.loads(result.text.splitlines()[-1])['done']
+        assert worker.pid == pid and len(manager.test.ledger) == 1
+        assert manager.native_snapshot()[0]['leases'] == 0
+    finally:
+        tasks = [*streams] + ([queued] if queued is not None else [])
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def test_public_nonstream_disconnect_releases_running_slot(public, monkeypatch):
+    from dataclasses import replace
+    from starlette.requests import Request
+
+    manager, client, name, _ = public
+    original = manager._native._factory
+    monkeypatch.setattr(manager._native, '_factory', lambda spec: original(replace(spec, transport='tcp')))
+    await manager.preload_native_model(name, runtime_overrides={'parallel': 2, 'n_ctx': 2048})
+    worker = manager.test.ledger[0]
+    chat = worker.chat
+    monkeypatch.setattr(worker, 'chat', lambda body: chat({**body, 'stub': 'hold'}))
+    queue = asyncio.Queue()
+    request = OllamaChatRequest(**request_body(name, '/api/chat'))
+    http = Request({'type': 'http'}, queue.get)
+    task = asyncio.create_task(serve_native(manager, request, api='ollama', http_request=http))
+    root = manager.test.roots[0]
+    try:
+        await wait_until(lambda: (root / 'started').exists())
+        await queue.put({'type': 'http.disconnect'})
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(task, 2)
+        await wait_until(lambda: (root / 'cancelled').exists())
+        assert worker.active_requests == worker.waiting_requests == 0
+        assert manager.native_snapshot()[0]['leases'] == 0
+        monkeypatch.setattr(worker, 'chat', chat)
+        result = await client.post('/api/chat', json=request_body(name, '/api/chat'))
+        assert result.status_code == 200 and len(manager.test.ledger) == 1
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

@@ -86,15 +86,15 @@ async def list_models_ollama(
 
 
 @router.post("/chat")
-async def ollama_chat(request: OllamaChatRequest):
+async def ollama_chat(request: OllamaChatRequest, http_request: Request):
     _validate_runner(request.runner)
-    return await serve_native(model_manager, request, api="ollama")
+    return await serve_native(model_manager, request, api="ollama", http_request=http_request)
 
 
 @router.post("/generate")
-async def ollama_generate(request: OllamaGenerateRequest):
+async def ollama_generate(request: OllamaGenerateRequest, http_request: Request):
     _validate_runner(request.runner)
-    return await serve_native(model_manager, request, api="ollama", kind="completion")
+    return await serve_native(model_manager, request, api="ollama", kind="completion", http_request=http_request)
 
 
 @router.post("/embed")

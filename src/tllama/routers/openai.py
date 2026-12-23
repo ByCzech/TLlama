@@ -29,8 +29,8 @@ async def list_models_openai():
 
 
 @router.post("/chat/completions")
-async def chat_completions(request: ChatCompletionRequest):
-    return await serve_native(model_manager, request, api="openai")
+async def chat_completions(request: ChatCompletionRequest, http_request: Request):
+    return await serve_native(model_manager, request, api="openai", http_request=http_request)
 
 
 @router.post('/embeddings')

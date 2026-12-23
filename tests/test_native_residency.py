@@ -66,11 +66,12 @@ async def pool():
     options = {"hold_load": False, "hold_close": False, "load_error": None}
     config = BackendConfig(runtime_overrides={"device": "none"})
 
-    async def resolve(name, ctx):
+    async def resolve(name, ctx, *, runtime_overrides=None):
         value = definitions.get(name, 1)
         if isinstance(value, Exception):
             raise value
-        resolved = resolve_worker_config(config, Path(f"/models/{name}.gguf"), num_ctx=ctx)
+        resolved = resolve_worker_config(config, Path(f"/models/{name}.gguf"), num_ctx=ctx,
+                                         runtime_overrides=runtime_overrides)
         return ModelDefinition(name, resolved, value)
 
     def factory(spec):
@@ -417,3 +418,63 @@ async def test_cleanup_failure_cannot_free_capacity_by_removing_dict_entry(pool)
     await worker.close()
     async with pool._condition:
         pool._finish_closed(pool._entries[number])
+
+
+async def test_explicit_slots_and_context_remain_effective_for_ordinary_requests(pool):
+    generation = await pool.preload("a", runtime_overrides={"parallel": 4, "n_ctx": 4096})
+    async with pool.lease("a", operation="generation") as lease:
+        assert lease.generation == generation
+        assert lease.resolved.launch.parallel == 4
+        assert lease.resolved.launch.n_ctx == 4096
+    assert len(pool.test.ledger) == 1
+    # A changed model definition invalidates the ephemeral override.
+    pool.test.definitions["a"] = 2
+    async with pool.lease("a", operation="generation") as lease:
+        assert lease.generation != generation
+        assert lease.resolved.launch.parallel == 1
+
+
+@pytest.mark.parametrize("limit", [1, 3])
+async def test_slot_change_drains_old_generation_before_ordinary_waiter_joins_new_one(pool, limit):
+    pool.max_loaded_models = limit
+    async with pool.lease("a", runtime_overrides={"parallel": 2, "n_ctx": 2048}) as first:
+        change = asyncio.create_task(pool.preload("a", runtime_overrides={"parallel": 6, "n_ctx": 4096}))
+        await wait_until(lambda: pool.snapshot()[0]["state"] == "draining")
+        ordinary = asyncio.create_task(pool.preload("a"))
+        await asyncio.sleep(0)
+        assert not change.done() and not ordinary.done()
+        assert len(pool.test.ledger) == 1 and first.worker.state == "ready"
+    assert await change == await ordinary
+    assert len(pool.test.ledger) == 2 and pool.test.ledger[0].state == "closed"
+    assert pool.test.ledger[1].spec.parallel == 6
+    assert pool.test.ledger[1].spec.n_ctx == 4096
+
+
+async def test_context_override_preserves_pinned_slot_count(pool):
+    await pool.preload("a", runtime_overrides={"parallel": 4, "n_ctx": 2048})
+    async with pool.lease("a", num_ctx=4096) as lease:
+        assert lease.resolved.launch.parallel == 4
+        assert lease.resolved.launch.n_ctx == 4096
+    async with pool.lease("a") as lease:
+        assert lease.resolved.launch.parallel == 4
+        assert lease.resolved.launch.n_ctx == 2048
+
+
+async def test_invalid_context_cannot_silently_discard_explicit_slot_count(pool):
+    generation = await pool.preload("a", runtime_overrides={"parallel": 4, "n_ctx": 2048})
+    with pytest.raises(ValueError, match="int32 context"):
+        await pool.preload("a", runtime_overrides={"n_ctx": 2**29})
+    assert pool.snapshot()[0]["generation"] == generation
+    assert pool.test.ledger[0].spec.parallel == 4
+
+
+async def test_cancelled_slot_change_releases_admission_reservation(pool):
+    async with pool.lease("a") as first:
+        change = asyncio.create_task(pool.preload("a", runtime_overrides={"parallel": 2}))
+        await wait_until(lambda: pool.snapshot()[0]["state"] == "draining")
+        change.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await change
+        assert first.worker.state == "ready"
+    assert await asyncio.wait_for(pool.preload("a"), 2) != first.generation
+    assert pool.test.ledger[-1].spec.parallel == 1

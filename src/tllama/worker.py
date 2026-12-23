@@ -76,7 +76,7 @@ class WorkerRequestError(WorkerError):
 
 
 class NativeWorker:
-    """Own a single worker and serialize its initial one-slot inference API."""
+    """Own a native worker and queue requests beyond its slot capacity."""
 
     def __init__(self, spec: WorkerLaunchSpec):
         self.spec = spec
@@ -98,7 +98,9 @@ class NativeWorker:
         self._close_task: asyncio.Task | None = None
         self._drainers: list[asyncio.Task] = []
         self._address_seen = asyncio.Event()
-        self._slot = asyncio.Lock()
+        self._slot = asyncio.BoundedSemaphore(spec.parallel)
+        self.active_requests = 0
+        self.waiting_requests = 0
         self._tail: deque[str] = deque(maxlen=128)
         self._load_lines: list[str] = []
         self._load_bytes = 0
@@ -260,7 +262,7 @@ class NativeWorker:
                 pass
         self._client = self._http_client(
             timeout=httpx.Timeout(self.spec.request_timeout, connect=5, write=30, pool=5),
-            limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
+            limits=httpx.Limits(max_connections=max(4, self.spec.parallel), max_keepalive_connections=4),
         )
         while True:
             self._check_alive()
@@ -529,7 +531,14 @@ class NativeWorker:
 
     @asynccontextmanager
     async def _response(self, path: str, body: dict | None = None, *, method: str = "POST", **request_options):
-        async with self._slot:
+        waiting = self._slot.locked()
+        self.waiting_requests += waiting
+        try:
+            await self._slot.acquire()
+        finally:
+            self.waiting_requests -= waiting
+        self.active_requests += 1
+        try:
             self._check_ready()
             try:
                 async with self._client.stream(method, path, json=body, **request_options) as response:
@@ -539,6 +548,9 @@ class NativeWorker:
             except httpx.HTTPError as exc:
                 self._check_alive()
                 raise WorkerError(f"Native transport failed: {exc}") from exc
+        finally:
+            self.active_requests -= 1
+            self._slot.release()
 
     def _body(self, payload: Mapping[str, Any], *, chat: bool, stream: bool) -> dict:
         body = dict(payload)

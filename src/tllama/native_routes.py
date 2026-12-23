@@ -20,6 +20,7 @@ from tllama.helpers.vision import content_carries_images, request_carries_images
 from tllama.native_api import (NativeAPI, ReplyContext, ollama_response, openai_response,
                               ollama_stream, openai_stream, public_error)
 from tllama.native_config import _plain
+from tllama.native_disconnect import inference_until_disconnect
 from tllama.ollama_options import ollama_runtime_overrides
 from tllama.ollama_context import prepare_ollama_context, truncate_completion
 from tllama.native_fim import prepare_fim, validate_fim_input
@@ -190,7 +191,28 @@ async def _completion_request(request, lease, metadata) -> NativeRequest:
     return replace(prepared, payload=body)
 
 
-async def serve_native(manager, request, *, api, kind="chat"):
+async def serve_native(manager, request, *, api, kind="chat", http_request=None):
+    if http_request is None:
+        return await _serve_native(manager, request, api=api, kind=kind)
+
+    response = None
+
+    async def prepare():
+        nonlocal response
+        response = await _serve_native(manager, request, api=api, kind=kind)
+        return response
+
+    try:
+        # Watch the connection during the load and preparation of streams as
+        # well as during complete non-streaming requests.
+        return await inference_until_disconnect(http_request, prepare)
+    except BaseException:
+        if isinstance(response, NativeStreamingResponse):
+            await _settle_owned(asyncio.create_task(response._cleanup([])))
+        raise
+
+
+async def _serve_native(manager, request, *, api, kind):
     stack, transferred = AsyncExitStack(), False
     phase = "prepare"
     try:

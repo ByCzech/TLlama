@@ -44,7 +44,7 @@ if '--list-devices' in sys.argv and 'STUB_DISCOVERY' in os.environ:
         print('  (none)', flush=True)
     raise SystemExit(0)
 KEY = Path(arg("--api-key-file")).read_text().strip()
-LOCK = asyncio.Lock()
+LOCK = asyncio.BoundedSemaphore(int(arg("--parallel", "1")))
 HEALTH_READS = 0
 TIMINGS = {"cache_n": 19, "prompt_n": 6, "prompt_ms": 2.5,
            "predicted_n": 10, "predicted_ms": 200.1}

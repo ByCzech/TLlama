@@ -100,3 +100,11 @@ def test_explicit_tail_free_option_is_rejected_even_when_disabled(client, monkey
     })
     response = client.post(path, json=body)
     assert response.status_code == 400 and "tfs_z" in str(response.json())
+
+
+@pytest.mark.parametrize('count', [0, -1, True, 2.0, '2', 2**31])
+def test_num_parallel_requires_positive_native_integer(count):
+    from tllama.ollama_options import validate_ollama_options
+
+    with pytest.raises(ValueError, match='num_parallel'):
+        validate_ollama_options({'num_parallel': count})
