@@ -22,7 +22,7 @@ from tllama.native_api import (NativeAPI, ReplyContext, ollama_response, openai_
 from tllama.native_config import _plain
 from tllama.native_disconnect import inference_until_disconnect
 from tllama.ollama_options import ollama_runtime_overrides
-from tllama.ollama_context import (effective_slot_context, prepare_ollama_context,
+from tllama.ollama_context import (effective_slot_context, prepare_chat_context,
                                    reject_oversized_input, truncate_completion)
 from tllama.native_fim import prepare_fim, prepare_fim_completion, validate_fim_input
 from tllama.native_tool_input import tool_options
@@ -198,15 +198,17 @@ async def _completion_request(request, lease, metadata) -> NativeRequest:
     return replace(prepared, payload=body)
 
 
-async def serve_native(manager, request, *, api, kind="chat", http_request=None, reply=None, chat_builder=None, count_tokens=False):
+async def serve_native(manager, request, *, api, kind="chat", http_request=None, reply=None, chat_builder=None, count_tokens=False, input_truncate=None):
     if http_request is None:
-        return await _serve_native(manager, request, api=api, kind=kind, reply=reply, chat_builder=chat_builder, count_tokens=count_tokens)
+        return await _serve_native(manager, request, api=api, kind=kind, reply=reply, chat_builder=chat_builder, count_tokens=count_tokens,
+                                      input_truncate=input_truncate)
 
     response = None
 
     async def prepare():
         nonlocal response
-        response = await _serve_native(manager, request, api=api, kind=kind, reply=reply, chat_builder=chat_builder, count_tokens=count_tokens)
+        response = await _serve_native(manager, request, api=api, kind=kind, reply=reply, chat_builder=chat_builder, count_tokens=count_tokens,
+                                      input_truncate=input_truncate)
         return response
 
     try:
@@ -219,7 +221,7 @@ async def serve_native(manager, request, *, api, kind="chat", http_request=None,
         raise
 
 
-async def _serve_native(manager, request, *, api, kind, reply=None, chat_builder=None, count_tokens=False):
+async def _serve_native(manager, request, *, api, kind, reply=None, chat_builder=None, count_tokens=False, input_truncate=None):
     stack, transferred = AsyncExitStack(), False
     phase = "prepare"
     try:
@@ -273,7 +275,10 @@ async def _serve_native(manager, request, *, api, kind, reply=None, chat_builder
             builder = chat_builder or (prepare_ollama_chat if api == "ollama" else prepare_openai_chat)
             prepared = builder(request, resolved=lease.resolved, metadata_info=metadata, normalized_messages=normalized)
         if api == "ollama":
-            prepared = await prepare_ollama_context(prepared, lease, truncate=request.truncate)
+            prepared = await prepare_chat_context(prepared, lease, truncate=request.truncate)
+        elif input_truncate is not None:
+            prepared = await prepare_chat_context(prepared, lease, truncate=input_truncate,
+                                                  disabled_policy="truncation=disabled")
         phase = "inference"
         if count_tokens:
             return {"input_tokens": await lease.worker.count_chat_tokens(prepared.body())}

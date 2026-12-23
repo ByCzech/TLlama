@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator, model_validator
 
 
 class ResponseReasoning(BaseModel):
@@ -52,12 +52,15 @@ class ResponsesRequest(BaseModel):
     tool_choice: StrictStr | dict | None = None
     parallel_tool_calls: StrictBool | None = None
 
+    @field_validator('truncation', mode='before')
+    @classmethod
+    def default_truncation(cls, value):
+        return 'disabled' if value is None else value
+
     @model_validator(mode='after')
     def stateless_only(self):
         if self.store or self.background or self.previous_response_id is not None or self.conversation is not None:
             raise ValueError('Only stateless Responses is supported: provide the history in input and use store=false')
-        if self.truncation != 'disabled':
-            raise ValueError('Automatic truncation is not integrated')
         if self.include:
             raise ValueError('Responses include extensions (including encrypted reasoning) are not integrated')
         return self

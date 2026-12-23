@@ -268,7 +268,7 @@ class ResponsesReply:
                 'text': {'format': request.text.format if request.text and request.text.format else {'type': 'text'}},
                 'reasoning': request.reasoning.model_dump(exclude_none=True) if request.reasoning else None,
                 'store': False, 'background': False, 'previous_response_id': None,
-                'truncation': 'disabled', 'tools': request.tools or [],
+                'truncation': request.truncation, 'tools': request.tools or [],
                 'tool_choice': request.tool_choice or 'auto',
                 'parallel_tool_calls': request.parallel_tool_calls is not False,
                 'metadata': request.metadata or {}}

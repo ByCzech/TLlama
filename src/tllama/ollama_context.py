@@ -1,4 +1,4 @@
-"""Bound Ollama input using the admitted worker's tokenizer and context."""
+"""Bound chat and completion input using the admitted worker's tokenizer and context."""
 
 from dataclasses import replace
 
@@ -24,12 +24,12 @@ def effective_slot_context(worker):
     return context
 
 
-def reject_oversized_input(count, context):
+def reject_oversized_input(count, context, *, policy="truncate=false"):
     raise ValueError(f"Input needs {count} tokens; effective context is {context} "
-                     "and must leave room for generation (truncate=false)")
+                     f"and must leave room for generation ({policy})")
 
 
-async def prepare_ollama_context(prepared, lease, *, truncate=None):
+async def prepare_chat_context(prepared, lease, *, truncate=None, disabled_policy="truncate=false"):
     if prepared.kind != "chat":
         return prepared  # Completion/FIM tokens are bounded by their own preparation.
     if truncate is None and "n_keep" not in prepared.payload:
@@ -51,13 +51,13 @@ async def prepare_ollama_context(prepared, lease, *, truncate=None):
         if count < context:
             break
         if truncate is False:
-            reject_oversized_input(count, context)
+            reject_oversized_input(count, context, policy=disabled_policy)
         # Remove one complete old user turn, including its tool exchanges.
         users = [i for i, message in enumerate(messages) if message["role"] == "user"]
         if len(users) < 2:
             raise ValueError("The latest chat turn and system prompt exceed the effective context")
         first, following = users[:2]
         messages = [message for i, message in enumerate(messages)
-                    if not first <= i < following or message["role"] == "system"]
+                    if not first <= i < following or message["role"] in ("system", "developer")]
         body["messages"] = messages
     return replace(prepared, payload=body)

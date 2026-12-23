@@ -42,9 +42,18 @@ Ollama, OpenAI or the native server. The default listener is
 `text.format` (text, json_object or json_schema). Its output contains typed
 message and local reasoning items; replay completed output items in the next
 request. Use `store=false` (also the TLlama default). No response retrieval,
-server-side conversation, hosted tools, encrypted reasoning, automatic
-truncation or background execution is provided. Usage is reported when
+server-side conversation, hosted tools, encrypted reasoning or background
+execution is provided. Usage is reported when
 available; unavailable cached/reasoning token breakdowns are null.
+
+`truncation` defaults to `disabled` (also when null): oversized input is
+rejected rather than silently shortened. With `auto`, the oldest complete
+user turns, including their tool exchanges, are removed as needed. System
+and developer instructions and the latest turn are retained. The check uses
+the admitted worker's effective per-slot context, including native media
+token counts for images. If the remaining input cannot leave room for
+generation, the request fails with HTTP 400. This does not enable context
+shifting during generation; TLlama does not persist the shortened history.
 
 Function tools use the flat Responses declaration (`type=function`, `name`,
 `parameters`, optional `description` and `strict`). The caller runs each

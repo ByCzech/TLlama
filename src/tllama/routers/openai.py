@@ -45,7 +45,7 @@ async def responses(request: ResponsesRequest, http_request: Request):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return await serve_native(model_manager, chat, api="openai", http_request=http_request,
-                              reply=ResponsesReply(request))
+                              reply=ResponsesReply(request), input_truncate=request.truncation == "auto")
 
 
 @router.post("/chat/completions")

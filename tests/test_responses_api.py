@@ -65,7 +65,7 @@ async def test_responses_structured_text_format_and_instruction_precedence(publi
 
 @pytest.mark.parametrize('extra', [
     {'store': True}, {'background': True}, {'previous_response_id': 'resp_old'},
-    {'conversation': 'conv_old'}, {'truncation': 'auto'}, {'include': ['reasoning.encrypted_content']},
+    {'conversation': 'conv_old'}, {'truncation': 'invalid'}, {'truncation': True}, {'include': ['reasoning.encrypted_content']},
     {'text': {'verbosity': 'high'}}, {'reasoning': {'summary': 'auto'}},
     {'input': []}, {'input': [{'type': 'item_reference', 'id': 'msg_old'}]},
     {'input': [{'role': 'user', 'content': [{'type': 'input_image', 'image_url': 'https://other.invalid/i.png'}]}]},
@@ -263,4 +263,84 @@ async def test_responses_inline_image_uses_existing_projector(vision, stream):
     assert json.loads(message['content'][0]['text']) == {'left': 'red', 'right': 'blue'}
     upstream = calls(manager)[0]
     assert upstream['messages'][-1]['content'][1]['image_url']['url'] == RED_BLUE_URL
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+@pytest.mark.parametrize('stream', [False, True])
+async def test_responses_auto_truncates_old_tool_cycle_preserving_instructions(public, stream):
+    manager, client, name, _ = public
+    def cycle(call_id, query):
+        return [
+            {'role': 'user', 'content': query},
+            {'type': 'function_call', 'call_id': call_id, 'name': 'lookup', 'arguments': '{}'},
+            {'type': 'function_call_output', 'call_id': call_id, 'output': 'result'},
+        ]
+    history = [*cycle('old', 'x' * 2500),
+               {'role': 'developer', 'content': 'KEEP'},
+               {'role': 'assistant', 'content': 'old answer'},
+               *cycle('new', 'latest question')]
+    response = await client.post('/v1/responses', json={
+        'model': name, 'instructions': 'SYSTEM', 'input': history,
+        'truncation': 'auto', 'stream': stream,
+        'tools': [{'type': 'function', 'name': 'lookup', 'parameters': {'type': 'object'}}]})
+    assert response.status_code == 200, response.text
+    result = sse(response)[-1]['response'] if stream else response.json()
+    assert result['truncation'] == 'auto'
+    assert result['status'] == 'completed'
+    [sent] = calls(manager)
+    messages = sent['messages']
+    assert [m['role'] for m in messages] == ['system', 'developer', 'user', 'assistant', 'tool']
+    assert [m['content'] for m in messages[:3]] == ['SYSTEM', 'KEEP', 'latest question']
+    assert messages[-2]['tool_calls'][0]['id'] == 'new' and messages[-1]['tool_call_id'] == 'new'
+    assert '--no-context-shift' in manager.test.ledger[0].command
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('extra', [{}, {'truncation': None}, {'truncation': 'disabled'}, {'truncation': 'auto'}])
+async def test_responses_latest_overflow_is_rejected(public, extra):
+    manager, client, name, _ = public
+    response = await client.post('/v1/responses', json={
+        'model': name, 'input': 'x' * 2500, 'stream': True, **extra})
+    assert response.status_code == 400, response.text
+    expected = 'latest chat turn' if extra.get('truncation') == 'auto' else 'truncation=disabled'
+    assert expected in response.text
+    assert 'effective context' in response.text
+    assert not calls(manager)
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+async def test_responses_disabled_preserves_history_and_reuses_worker(public):
+    manager, client, name, _ = public
+    for extra in ({}, {'truncation': None}, {'truncation': 'disabled'}, {'truncation': 'auto'}):
+        response = await client.post('/v1/responses', json={'model': name, 'input': 'hello', **extra})
+        assert response.status_code == 200, response.text
+        assert response.json()['truncation'] == (extra.get('truncation') or 'disabled')
+    assert all(body == calls(manager)[0] for body in calls(manager))
+    response = await client.post('/v1/responses', json={'model': name, 'input': [
+        {'role': 'user', 'content': 'x' * 2500},
+        {'role': 'assistant', 'content': 'old answer'}, {'role': 'user', 'content': 'latest'}]})
+    assert response.status_code == 400 and 'effective context is 2048' in response.text
+    assert len(calls(manager)) == 4 and len(manager.test.ledger) == 1
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('policy', ['auto', 'disabled'])
+async def test_responses_truncation_counts_media(vision, monkeypatch, policy):
+    from vision_fixtures import RED_BLUE_URL
+
+    manager, client, name, _ = vision
+    monkeypatch.setenv('STUB_CHAT_COUNT', 'context')
+    response = await client.post('/v1/responses', json={'model': name, 'truncation': policy, 'input': [
+        {'role': 'user', 'content': [{'type': 'input_image', 'image_url': RED_BLUE_URL}]},
+        {'role': 'assistant', 'content': 'old image description'},
+        {'role': 'user', 'content': 'latest question'}]})
+    counted = [r['body'] for r in records(manager.test.roots[0], 'requests')
+               if r['path'] == '/v1/chat/completions/input_tokens']
+    assert counted[0]['messages'][-3]['content'][0]['image_url']['url'] == RED_BLUE_URL
+    if policy == 'auto':
+        assert response.status_code == 200, response.text
+        assert len(counted) == 2 and calls(manager)[0]['messages'] == counted[-1]['messages']
+        assert counted[-1]['messages'][-1] == {'role': 'user', 'content': 'latest question'}
+    else:
+        assert response.status_code == 400 and 'truncation=disabled' in response.text
+        assert len(counted) == 1 and not calls(manager)
     assert manager.native_snapshot()[0]['leases'] == 0
