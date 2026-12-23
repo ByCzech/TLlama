@@ -25,7 +25,7 @@ from tllama.ollama_options import resolve_ollama_speculation
 from tllama.helpers.draft_metadata import active_draft
 
 
-_DEFAULTS = {"n_gpu_layers": -1, "flash_attn": False, "n_batch": 512, "n_ubatch": 512,
+_DEFAULTS = {"parallel": 1, "n_gpu_layers": -1, "flash_attn": False, "n_batch": 512, "n_ubatch": 512,
              "use_mmap": True, "use_mlock": False, "last_n_tokens_size": 64,
              "type_k": "f16", "type_v": "f16", "embedding": False, "pooling_type": -1,
              "context_shift": False}
@@ -169,6 +169,14 @@ def resolve_worker_config(
         if (virtual_spec.sampling or virtual_spec.stop or virtual_spec.system_prompt is not None
                 or virtual_spec.fim_order != "auto"):
             raise ConfigError("Embedding/Decision workers do not accept model sampling, system prompts or FIM settings")
+    if runtime["embedding"] or decision is not None:
+        if runtime["parallel"] != 1 and sources["parallel"] in {"request", "TOML"}:
+            raise ConfigError("parallel slots require a generation worker")
+        runtime["parallel"], sources["parallel"] = 1, "non-generation worker"
+    trained_context = (metadata or {}).get("context_length")
+    architecture = (metadata or {}).get("arch")
+    if architecture:
+        trained_context = runtime.get("kv_overrides", {}).get(f"{architecture}.context_length", trained_context)
     sampling = coerce_sampling_overrides(config.sampling_overrides)
     fit = runtime.get("fit")
     if device == "none":
@@ -184,7 +192,8 @@ def resolve_worker_config(
             version_policy=config.runtime_version_policy,
             inherit_llama_args=config.inherit_llama_args,
             memory_source=config.memory_source, memory_compare=config.memory_compare,
-            n_ctx=int(runtime["n_ctx"]), fit=fit,
+            n_ctx=runtime["n_ctx"], parallel=runtime["parallel"], fit=fit,
+            trained_context=trained_context if runtime["parallel"] > 1 and not runtime["n_ctx"] else None,
             n_gpu_layers=None if runtime["n_gpu_layers"] is None else int(runtime["n_gpu_layers"]),
             type_k=runtime["type_k"], type_v=runtime["type_v"], flash_attn=runtime["flash_attn"],
             embedding=runtime["embedding"], pooling_type=runtime["pooling_type"],

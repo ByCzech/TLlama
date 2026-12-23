@@ -22,7 +22,7 @@ EXTERNAL_DRAFT_DEFAULTS = {"draft_n_gpu_layers": "auto", "draft_type_k": "f16",
 
 RUNTIME_TYPES = {
     **EXTERNAL_DRAFT_TYPES,
-    "device": "str", "n_ctx": "int", "n_gpu_layers": "int",
+    "device": "str", "n_ctx": "int", "parallel": "int", "n_gpu_layers": "int",
     "fit": "bool", "fit_target_mib": "int",
     "split_mode": "int", "main_gpu": "int", "tensor_split": "List[float]",
     "use_mmap": "bool", "use_mlock": "bool", "kv_overrides": "Dict",
@@ -168,7 +168,7 @@ def runtime_problem(name: str, value: Any) -> str | None:
             return f"'{name}': {exc}"
     if name in ("n_ctx", "main_gpu", "yarn_orig_ctx") and value < 0:
         return f"'{name}' must be nonnegative"
-    if name in ("n_batch", "n_ubatch") and value <= 0:
+    if name in ("n_batch", "n_ubatch", "parallel") and value <= 0:
         return f"'{name}' must be positive"
     if name == "n_gpu_layers" and value < -1:
         return "'n_gpu_layers' must be -1 (all) or nonnegative"

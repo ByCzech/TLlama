@@ -134,3 +134,35 @@ def test_reload_bridge_restores_environment_and_reports_only_owned_values(monkey
             module._ACTIVE.reset(token)
     assert '_TLLAMA_DAEMON_OPTIONS' not in __import__('os').environ
     assert 'do-not-report' not in json.dumps(config.report())
+
+
+def test_parallel_configuration_precedence(tmp_path):
+    from argparse import ArgumentParser
+
+    from tllama.daemon_options import add_daemon_options
+    from tllama.ollama_options import ollama_runtime_overrides
+
+    parser = ArgumentParser()
+    add_daemon_options(parser)
+    config = tmp_path / 'server.toml'
+    config.write_text('[runtime]\nparallel = 2\nn_ctx = 4096\n')
+    assert load(config).backend.runtime_overrides['parallel'] == 2
+    args = vars(parser.parse_args(['--parallel', '4']))
+    daemon = load(config, {'runtime.parallel': args['runtime.parallel']},
+                  environ={'TLLAMA_RUNTIME_PARALLEL': '3'})
+    path = Path('/models/m.gguf')
+    assert resolve_worker_config(daemon.backend, path).launch.parallel == 4
+    model = parse_model_toml('[llm]\nmodel="Local/m.gguf"\n[runtime]\nparallel = 1\n')
+    assert resolve_worker_config(daemon.backend, path, model).launch.parallel == 1
+    request = ollama_runtime_overrides({'num_parallel': 6, 'num_ctx': 2048})
+    resolved = resolve_worker_config(daemon.backend, path, model, runtime_overrides=request)
+    assert (resolved.launch.parallel, resolved.launch.n_ctx) == (6, 2048)
+    assert resolved.sources['parallel'] == 'request'
+
+
+@pytest.mark.parametrize('count', ['0', '-1', 'true', '2.0', '2147483648'])
+def test_parallel_configuration_requires_positive_int32(tmp_path, count):
+    config = tmp_path / 'server.toml'
+    config.write_text(f'[runtime]\nparallel = {count}\n')
+    with pytest.raises(ConfigError, match='parallel'):
+        load(config)

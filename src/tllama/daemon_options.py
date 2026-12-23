@@ -12,6 +12,7 @@ OPTIONS = (
     ('runtime-version-policy', 'engine.version_policy', 'TLLAMA_RUNTIME_VERSION_POLICY', 'warn (default) or strict'),
     ('backend-priority', 'engine.backend_priority', 'TLLAMA_BACKEND_PRIORITY', 'Comma-separated backend names; default CUDA,ROCm,SYCL,Vulkan; empty = CPU only'),
     ('device', 'runtime.device', 'TLLAMA_RUNTIME_DEVICE', 'Global native device default; unset = automatic backend priority'),
+    ('parallel', 'runtime.parallel', 'TLLAMA_RUNTIME_PARALLEL', 'Slots per text generation worker; default 1'),
     ('context-length', 'runtime.n_ctx', 'TLLAMA_CONTEXT_LENGTH', 'Global context default; 0 (default) = trained maximum'),
     ('gpu-layers', 'runtime.n_gpu_layers', 'TLLAMA_RUNTIME_N_GPU_LAYERS', 'GPU layer count; -1 = all'),
     ('threads', 'runtime.n_threads', 'TLLAMA_RUNTIME_N_THREADS', 'Evaluation threads; unset = native automatic'),

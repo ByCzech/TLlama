@@ -43,6 +43,8 @@ class WorkerLaunchSpec:
     mmproj: Path | None = None
     draft: Path | None = None
     n_ctx: int = 2048
+    parallel: int = 1
+    trained_context: int | None = None
     n_gpu_layers: int | None = None
     backend_priority: tuple[str, ...] = DEFAULT_BACKEND_PRIORITY
     # Unset preserves the policy: automatic selection fits unset layer counts;
@@ -143,11 +145,17 @@ class WorkerLaunchSpec:
         if "," in self.alias:
             raise ValueError("alias must name exactly one model")
 
-        for name, minimum, maximum in (("n_ctx", 0, None), ("port", 0, 65535),
+        for name, minimum, maximum in (("n_ctx", 0, 2**31 - 1), ("parallel", 1, 2**31 - 1),
+                                       ("port", 0, 65535),
                                        ("log_limit_bytes", 1024, None)):
             value = getattr(self, name)
             if type(value) is not int or value < minimum or (maximum is not None and value > maximum):
                 raise ValueError(f"Invalid {name}: {value!r}")
+        if self.parallel > 1:
+            if self.embedding or self.decision_type is not None:
+                raise ValueError("parallel slots require a generation worker")
+            if self.n_ctx * self.parallel >= 2**31:
+                raise ValueError("n_ctx × parallel must fit the native int32 context size")
         if self.n_gpu_layers is not None:
             if type(self.n_gpu_layers) is not int or self.n_gpu_layers < -1:
                 raise ValueError("n_gpu_layers must be -1 (all), a nonnegative integer, or unset")
@@ -238,10 +246,19 @@ class WorkerLaunchSpec:
         host = str(socket_file or api_key_file.parent / 'worker.sock') if self.transport == 'uds' else '127.0.0.1'
         layers = 0 if self.device == "none" else self.n_gpu_layers
         layers_arg = "auto" if self.fit and layers is None else "all" if layers in (None, -1) else str(layers)
+        total_context = self.n_ctx * self.parallel
+        if not total_context and self.parallel > 1 and not self.fit:
+            # Native fit scales automatic context by the number of slots.
+            # Without fit, the native loader uses the trained size in total.
+            if type(self.trained_context) is not int or self.trained_context <= 0:
+                raise ValueError("Set n_ctx explicitly for multiple slots without fit when the trained context is unknown")
+            total_context = self.trained_context * self.parallel
+            if total_context >= 2**31:
+                raise ValueError("Trained context × parallel exceeds the native int32 context size; set n_ctx explicitly")
         args = [str(self.executable), *self.extra_args, "--model", str(self.model), "--alias", self.alias,
-                "--host", host, "--port", str(self.port), "--parallel", "1",
+                "--host", host, "--port", str(self.port), "--parallel", str(self.parallel),
                 "--device", self.device, "--n-gpu-layers", layers_arg,
-                "--ctx-size", str(self.n_ctx), "--fit", "on" if self.fit else "off", "--sleep-idle-seconds", "-1",
+                "--ctx-size", str(total_context), "--fit", "on" if self.fit else "off", "--sleep-idle-seconds", "-1",
                 "--api-key-file", str(api_key_file), "--offline",
                 "--log-colors", "off", "--no-log-prefix", "--no-log-timestamps",
                 "--log-verbosity", "5"]

@@ -292,7 +292,7 @@ class NativeWorker:
             except RuntimeFingerprintMismatch as exc:
                 raise WorkerProtocolError(str(exc)) from exc
             if (props.get("model_alias") != self.spec.alias
-                    or type(props.get("total_slots")) is not int or props["total_slots"] != 1):
+                    or type(props.get("total_slots")) is not int or props["total_slots"] != self.spec.parallel):
                 raise WorkerProtocolError("Native alias/slot configuration differs from the launch")
             context = props.get("default_generation_settings", {}).get("n_ctx")
             if type(context) is not int or context <= 0:

@@ -811,7 +811,7 @@ async def handle(reader, writer):
                                else os.environ.get("STUB_BUILD", "b11552-ec2797836f")),
                 **({"is_sleeping": SLEEPING} if LIFECYCLE else {}),
                 "model_alias": "wrong" if MODE == "wrong-alias" else arg("--alias"),
-                "total_slots": 4 if MODE == "wrong-slots" else 1,
+                "total_slots": int(arg("--parallel", "1")) + (MODE == "wrong-slots"),
                 "model_path": arg("--model"),
                 "default_generation_settings": {"n_ctx": 0 if MODE == "bad-context" else int(os.environ.get('STUB_PUBLIC_CTX',2048))},
                 "modalities": {"vision": "--mmproj" in sys.argv and MODE != 'no-vision'},
