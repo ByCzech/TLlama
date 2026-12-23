@@ -29,6 +29,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
 | POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools, JSON or typed SSE |
 | POST | `/v1/messages` | Stateless Anthropic text, inline images, local thinking and custom tools, JSON or SSE |
+| POST | `/v1/messages/count_tokens` | Count the prepared native chat input without generating output |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
@@ -99,6 +100,16 @@ counts are null until native usage is available; final message_delta carries
 the real counts. No signed thinking is generated. A native failure emits an
 error event rather than message_stop; a disconnect cancels the native
 request and releases the worker lease.
+
+`/v1/messages/count_tokens` accepts the supported Messages input
+(`model`, `messages`, `system`, `tools`, `tool_choice`, `thinking`,
+`output_config.effort`) without generation-only controls. It leases the
+same registered model with its effective chat template, system defaults,
+tools and projector, then calls the native chat input-token endpoint.
+It returns the native full input count including multimodal tokens, not a
+character estimate or the uncached portion. The request can load a model but
+does not generate text. Runtimes without that counting endpoint fail with
+HTTP 501; no incomplete text-only estimate is substituted.
 
 `/v1/completions` accepts one string prompt, without chat rendering or
 reasoning extraction. A non-null `suffix` uses the same validated FIM recipe

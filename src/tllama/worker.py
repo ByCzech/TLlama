@@ -643,6 +643,22 @@ class NativeWorker:
         async with self._response("/completion", self._body(payload, chat=False, stream=False)) as response:
             return await self._json_body(response)
 
+    async def count_chat_tokens(self, payload: Mapping[str, Any]) -> int:
+        """Count the prepared chat prompt including native multimodal tokens."""
+        self._require_mode(embedding=False)
+        try:
+            async with self._response("/v1/chat/completions/input_tokens",
+                                      self._body(payload, chat=True, stream=False)) as response:
+                result = await self._json_body(response)
+        except WorkerRequestError as exc:
+            if exc.status_code in (404, 405):
+                raise WorkerRequestError(501, "Native runtime does not support chat input token counting") from exc
+            raise
+        count = result.get("input_tokens")
+        if type(count) is not int or count < 0:
+            raise WorkerProtocolError("Native chat input token count must be a nonnegative integer")
+        return count
+
     async def render_chat(self, payload: Mapping[str, Any]) -> str:
         """Render with the same loaded template and options as chat inference."""
         async with self._response("/apply-template", self._body(payload, chat=True, stream=False)) as response:

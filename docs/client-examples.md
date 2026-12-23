@@ -9,6 +9,7 @@ These clients do not download missing models or require an Ollama daemon.
 | --- | --- | --- |
 | Ollama SDK or direct Ollama API | `http://127.0.0.1:54800` | JSON / NDJSON |
 | OpenAI SDK | `http://127.0.0.1:54800/v1` | JSON / SSE |
+| Anthropic Messages HTTP | `http://127.0.0.1:54800/v1/messages` | JSON / SSE |
 | Direct OpenAI-compatible HTTP | `http://127.0.0.1:54800/v1/chat/completions` | JSON / SSE |
 
 The `tllama` import alias below refers to the third-party `ollama` client
@@ -46,6 +47,26 @@ with client.responses.stream(model="MODEL", input=history, store=False) as strea
 Replay the original completed output items, not just the answer text, when
 local reasoning or tool calls matter. The caller must execute any function
 calls and provide their corresponding `function_call_output` items.
+
+For a direct Anthropic Messages request and the corresponding input count:
+
+```sh
+curl -sS http://127.0.0.1:54800/v1/messages \
+  -H 'Content-Type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{"model":"MODEL","max_tokens":256,"messages":[{"role":"user","content":"Hello"}]}'
+
+curl -sS http://127.0.0.1:54800/v1/messages/count_tokens \
+  -H 'Content-Type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+For typed SSE, add `"stream":true` to the Messages request and use
+`curl -N`. The client supplies the conversation history. See the [API
+compatibility guide](api-compatibility.md) for limitations including local
+unsigned thinking and unsupported hosted features. Compatibility with a
+particular version of Claude Code requires separate integration testing.
 
 
 ## Contents

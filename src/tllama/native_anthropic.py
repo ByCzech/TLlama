@@ -9,6 +9,7 @@ from tllama.native_requests import openai_sampling_options, prepare_chat
 from tllama.native_tool_input import tool_options
 from tllama.native_tools import argument_object
 from tllama.schemas.openai import ChatCompletionRequest
+from tllama.schemas.anthropic import MessagesRequest
 from tllama.worker import WorkerProtocolError
 
 
@@ -198,12 +199,14 @@ def chat_request(request):
         raise ValueError('output_config.effort conflicts with disabled thinking')
     think = effort if effort is not None else (thinking.type != 'disabled' if thinking else None)
     tools, choice, parallel = _tools(request)
+    controls = {}
+    if isinstance(request, MessagesRequest):
+        controls = {'stream': request.stream, 'temperature': request.temperature, 'top_p': request.top_p,
+                    'max_tokens': request.max_tokens, 'stop': request.stop_sequences, 'top_k': request.top_k}
     return MessagesChatRequest(
         model=request.model, messages=_messages(request),
-        stream=request.stream, temperature=request.temperature, top_p=request.top_p,
-        max_tokens=request.max_tokens, stop=request.stop_sequences,
         think=think, budget_tokens=thinking.budget_tokens if thinking else None,
-        top_k=request.top_k, tools=tools, tool_choice=choice, parallel_tool_calls=parallel,
+        tools=tools, tool_choice=choice, parallel_tool_calls=parallel, **controls,
     )
 
 

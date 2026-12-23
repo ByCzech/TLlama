@@ -296,3 +296,76 @@ async def test_messages_stream_cancel_releases_native_lease(public):
     await wait_until(lambda: (manager.test.roots[0] / 'cancelled').exists())
     assert manager.native_snapshot()[0]['leases'] == 0
     assert manager.test.ledger[0].process.returncode is None
+
+
+def count_body(name, **extra):
+    body = request_body(name, **extra)
+    del body['max_tokens']
+    return body
+
+
+async def test_messages_count_tokens_uses_same_prepared_native_chat_without_inference(public):
+    manager, client, name, _ = public
+    body = tool_body(name, thinking={'type': 'enabled', 'budget_tokens': 1024}, system='count system',
+                     tool_choice={'type': 'auto', 'disable_parallel_tool_use': True})
+    count = {key: value for key, value in body.items() if key != 'max_tokens'}
+    response = await client.post('/v1/messages/count_tokens', json=count)
+    assert response.status_code == 200 and response.json() == {'input_tokens': 37}
+    [sent] = calls(manager, '/v1/chat/completions/input_tokens')
+    assert not calls(manager)
+    assert not calls(manager, '/apply-template') and not calls(manager, '/tokenize')
+    assert manager.native_snapshot()[0]['leases'] == 0
+    response = await client.post('/v1/messages', json=body)
+    assert response.status_code == 200, response.text
+    [generated] = calls(manager)
+    for key in ('model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'reasoning_budget_tokens',
+                'reasoning_format'):
+        assert sent[key] == generated[key]
+    assert len(manager.test.ledger) == 1 and manager.native_snapshot()[0]['leases'] == 0
+
+
+async def test_messages_count_tokens_passes_image_to_native_counter(vision):
+    from vision_fixtures import RED_BLUE, RED_BLUE_URL
+    manager, client, name, _ = vision
+    response = await client.post('/v1/messages/count_tokens', json=count_body(name, messages=[{
+        'role': 'user', 'content': [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png',
+                                                                'data': RED_BLUE}}]}]))
+    assert response.status_code == 200 and response.json() == {'input_tokens': 37}
+    [sent] = calls(manager, '/v1/chat/completions/input_tokens')
+    assert sent['messages'][-1]['content'][0]['image_url']['url'] == RED_BLUE_URL
+    assert not calls(manager)
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('mode,status', [('unsupported', 501), ('invalid', 500)])
+async def test_messages_count_tokens_native_errors(public, monkeypatch, mode, status):
+    manager, client, name, _ = public
+    monkeypatch.setenv('STUB_CHAT_COUNT', mode)
+    response = await client.post('/v1/messages/count_tokens', json=count_body(name))
+    assert response.status_code == status, response.text
+    assert response.json()['type'] == 'error' and response.json()['error']['type'] == 'api_error'
+    assert manager.native_snapshot()[0]['leases'] == 0
+    assert not calls(manager)
+
+
+async def test_messages_count_tokens_invalid_input_before_model_load(public):
+    manager, client, name, _ = public
+    response = await client.post('/v1/messages/count_tokens', json=count_body(name, stream=True))
+    assert response.status_code == 400 and response.json()['type'] == 'error'
+    assert not manager.test.ledger
+
+
+async def test_messages_count_tokens_disconnect_releases_native_lease(public, monkeypatch):
+    import asyncio
+    from test_native_manager import wait_until
+
+    manager, client, name, _ = public
+    monkeypatch.setenv('STUB_CHAT_COUNT', 'hold')
+    task = asyncio.create_task(client.post('/v1/messages/count_tokens', json=count_body(name)))
+    await wait_until(lambda: manager.test.roots and (manager.test.roots[0] / 'started').exists())
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await wait_until(lambda: (manager.test.roots[0] / 'cancelled').exists())
+    assert manager.native_snapshot()[0]['leases'] == 0
+    assert manager.test.ledger[0].process.returncode is None

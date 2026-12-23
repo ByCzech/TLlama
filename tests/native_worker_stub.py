@@ -866,6 +866,18 @@ async def handle(reader, writer):
                 tokens = [1, *tokens, 2]
             await json_response(writer, {'tokens': tokens})
             return
+        if path == "/v1/chat/completions/input_tokens":
+            count_mode = os.environ.get('STUB_CHAT_COUNT', 'normal')
+            if count_mode == 'unsupported':
+                await json_response(writer, {'error': {'message': 'not found'}}, 404)
+            elif count_mode == 'hold':
+                mark('started', 'chat-count')
+                await reader.read()
+                mark('cancelled', 'chat-count')
+            else:
+                await json_response(writer, {'object': 'response.input_tokens',
+                                             'input_tokens': True if count_mode == 'invalid' else 37})
+            return
         if path == "/apply-template":
             await json_response(writer, {"prompt": "".join(message["content"] for message in body["messages"])})
             return

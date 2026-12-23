@@ -306,7 +306,7 @@ Local additions use `create`; `rebuildrepo` has been removed. See [model-reposit
 
 | Workflow | Public endpoints / documentation |
 | --- | --- |
-| Generation and chat | `/api/generate`, `/api/chat`, `/v1/chat/completions` |
+| Generation and chat | `/api/generate`, `/api/chat`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages` |
 | Model listing/details/lifecycle | [API compatibility](docs/api-compatibility.md), [CLI](docs/cli.md) |
 | Function tools | [Native tools](docs/native-tools.md); caller executes functions |
 | Image input | [Native vision](docs/native-vision.md), [public API](docs/native-public-api.md) |
@@ -320,8 +320,10 @@ a generation endpoint does not automatically work on every GGUF architecture.
 Image requests require the configured projector and live runtime support.
 File audio uses `/v1/audio/transcriptions` for transcription and
 `/v1/audio/speech` for synthesis. Text completion and FIM use `/v1/completions`.
-Stateless `/v1/responses` supports text, inline images and structured output;
-full Ollama parity and REPL conversation
+Stateless `/v1/responses` supports text, inline images and structured output.
+Anthropic-compatible `/v1/messages` and `/v1/messages/count_tokens` use the
+same generation workers; see the [supported subset](docs/api-compatibility.md).
+Full Ollama parity and REPL conversation
 persistence remain separate work. Native TOML create is not an Ollama
 Modelfile parser or a full implementation of Ollama's structured create body.
 
