@@ -56,6 +56,17 @@ def _message(item):
                 raise ValueError('Responses images require inline image_url with default detail')
             parts.append({'type': 'image_url', 'image_url': {
                 'url': _string(part.get('image_url'), 'input_image.image_url')}})
+        elif kind == 'input_audio' and role == 'user':
+            _check_keys(part, {'type', 'audio_url', 'format', 'file_id'}, 'input_audio')
+            url = part.get('audio_url')
+            fmt = part.get('format')
+            if part.get('file_id') is not None or not isinstance(url, str) or not url.startswith('data:'):
+                raise ValueError('Responses input_audio requires an inline WAV data URL')
+            if fmt is not None and fmt != {'type': 'audio/wav'}:
+                raise ValueError('Responses input_audio supports only format.type=audio/wav')
+            # The shared chat normalization validates the WAV and the request's
+            # cumulative audio budget before any model can be acquired.
+            parts.append({'type': 'input_audio', 'input_audio': {'data': url, 'format': 'wav'}})
         else:
             raise ValueError(f'Unsupported Responses content part: {kind!r}')
     return {'role': role, 'content': parts}

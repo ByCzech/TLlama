@@ -7,6 +7,7 @@ import pytest
 from test_native_manager import native_manager, records
 from test_native_public_api import public
 from test_native_vision import vision
+from test_native_chat_audio import audio_chat, audio_part, native_part
 
 
 def calls(manager):
@@ -383,4 +384,99 @@ async def test_responses_invalid_think_rejected_before_load(public, think):
     response = await client.post('/v1/responses', json={
         'model': name, 'input': 'hello', 'think': think, 'reasoning': {'effort': 'low'}})
     assert response.status_code == 400, response.text
+    assert not manager.test.ledger
+
+def responses_audio_part():
+    url = native_part(audio_part())['input_audio']['data']
+    return {'type': 'input_audio', 'audio_url': url}
+
+
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize('format', [None, {'type': 'audio/wav'}])
+async def test_responses_audio_uses_same_chat_adapter(audio_chat, stream, format):
+    manager, client, name, _ = audio_chat
+    audio = responses_audio_part()
+    if format is not None:
+        audio['format'] = format
+    response = await client.post('/v1/responses', json={
+        'model': name, 'input': [{'role': 'user', 'content': [
+            {'type': 'input_text', 'text': 'Summarize the recording.'}, audio]}], 'stream': stream})
+    assert response.status_code == 200, response.text
+    result = sse(response)[-1]['response'] if stream else response.json()
+    assert result['status'] == 'completed' and result['truncation'] == 'disabled'
+    [sent] = calls(manager)
+    [count] = [r['body'] for r in records(manager.test.roots[0], 'requests')
+               if r['path'] == '/v1/chat/completions/input_tokens']
+    assert count['messages'] == sent['messages']
+    assert sent['messages'][-1] == {'role': 'user', 'content': [
+        {'type': 'text', 'text': 'Summarize the recording.'}, native_part(audio_part())]}
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('policy', ['auto', 'disabled'])
+async def test_responses_truncation_respects_whole_audio_turn(audio_chat, monkeypatch, policy):
+    manager, client, name, _ = audio_chat
+    monkeypatch.setenv('STUB_CHAT_COUNT', 'context')
+    audio = responses_audio_part()
+    response = await client.post('/v1/responses', json={
+        'model': name, 'instructions': 'SYSTEM', 'truncation': policy, 'input': [
+            {'role': 'user', 'content': [audio]},
+            {'type': 'function_call', 'call_id': 'old', 'name': 'lookup', 'arguments': '{}'},
+            {'type': 'function_call_output', 'call_id': 'old', 'output': 'old result'},
+            {'role': 'developer', 'content': 'KEEP'},
+            {'role': 'assistant', 'content': 'old answer'},
+            {'role': 'user', 'content': 'latest question'}]})
+    logs = records(manager.test.roots[0], 'requests')
+    counted = [r['body'] for r in logs if r['path'] == '/v1/chat/completions/input_tokens']
+    assert counted[0]['messages'][1]['content'] == [native_part(audio_part())]
+    assert not any(r['path'] in ('/tokenize', '/apply-template') for r in logs)
+    if policy == 'auto':
+        assert response.status_code == 200, response.text
+        assert response.json()['truncation'] == 'auto'
+        assert len(counted) == 2 and calls(manager)[0]['messages'] == counted[-1]['messages'] == [
+            {'role': 'system', 'content': 'SYSTEM'}, {'role': 'developer', 'content': 'KEEP'},
+            {'role': 'user', 'content': 'latest question'}]
+    else:
+        assert response.status_code == 400 and 'truncation=disabled' in response.text
+        assert not calls(manager) and len(counted) == 1
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+async def test_responses_latest_audio_is_never_truncated(audio_chat, monkeypatch):
+    manager, client, name, _ = audio_chat
+    monkeypatch.setenv('STUB_CHAT_COUNT', 'context')
+    response = await client.post('/v1/responses', json={
+        'model': name, 'truncation': 'auto', 'stream': True,
+        'input': [{'role': 'user', 'content': [responses_audio_part()]}]})
+    assert response.status_code == 400 and 'latest chat turn' in response.text
+    assert not calls(manager) and manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('extra', [
+    {'audio_url': 'https://other.invalid/a.wav'},
+    {'audio_url': 'file:///etc/passwd'},
+    {'audio_url': 'data:audio/mpeg;base64,AAAA'},
+    {'audio_url': 'data:audio/wav;base64,AAAA'},
+    {'audio_url': audio_part()['input_audio']['data']},
+    {'file_id': 'file_123'}, {'format': {'type': 'audio/pcm', 'sample_rate': 16000}},
+    {'format': {'type': 'audio/wav', 'sample_rate': 16000}}, {'format': 'wav'},
+])
+async def test_responses_invalid_audio_rejected_before_native_load(public, extra):
+    manager, client, name, _ = public
+    payload = {'model': name, 'input': [
+        {'role': 'user', 'content': [{**responses_audio_part(), **extra}]}]}
+    response = await client.post('/v1/responses', json=payload)
+    assert response.status_code == 400, response.text
+    assert not manager.test.ledger
+
+
+async def test_responses_audio_budget_applies_before_auto_truncation(public, monkeypatch):
+    manager, client, name, _ = public
+    monkeypatch.setattr('tllama.audio_input.MAX_ASR_SECONDS', 0.015)
+    response = await client.post('/v1/responses', json={
+        'model': name, 'truncation': 'auto', 'input': [
+            {'role': 'user', 'content': [responses_audio_part()]},
+            {'role': 'assistant', 'content': 'old answer'},
+            {'role': 'user', 'content': [responses_audio_part()]}]})
+    assert response.status_code == 400 and 'cumulative 60-second limit' in response.text
     assert not manager.test.ledger

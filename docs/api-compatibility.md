@@ -27,7 +27,7 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/v1/models` | Registered models in OpenAI list shape |
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
-| POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools, JSON or typed SSE |
+| POST | `/v1/responses` | Stateless text, inline images/audio, reasoning, structured output and caller-executed function tools, JSON or typed SSE |
 | POST | `/v1/messages` | Stateless Anthropic text, inline images, local thinking and custom tools, JSON or SSE |
 | POST | `/v1/messages/count_tokens` | Count the prepared native chat input without generating output |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images/audio, full or streamed |
@@ -37,7 +37,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
 `/v1/responses` accepts a string or a complete caller-owned history in
-`input`, optional `instructions`, inline images with default detail,
+`input`, optional `instructions`, inline images with default detail and inline WAV audio,
 `temperature`, `top_p`, `max_output_tokens`, `reasoning.effort`, `think` and
 `text.format` (text, json_object or json_schema). Its output contains typed
 message and local reasoning items; replay completed output items in the next
@@ -51,7 +51,7 @@ rejected rather than silently shortened. With `auto`, the oldest complete
 user turns, including their tool exchanges, are removed as needed. System
 and developer instructions and the latest turn are retained. The check uses
 the admitted worker's effective per-slot context, including native media
-token counts for images. If the remaining input cannot leave room for
+token counts for images and audio. If the remaining input cannot leave room for
 generation, the request fails with HTTP 400. This does not enable context
 shifting during generation; TLlama does not persist the shortened history.
 
@@ -217,6 +217,29 @@ media; a request that does not fit is rejected rather than trimming audio.
 If native media token counting is unavailable, the request fails with 501
 instead of estimating tokens from a rendered text prompt. Text, reasoning,
 tools and streaming continue to use the usual chat response contract.
+
+## Audio input in Responses
+
+In a Responses user message, use its own `input_audio` content part rather
+than the Chat Completions shape:
+
+```bash
+base64 -w0 recording.wav | jq -Rs --arg model MODEL '
+  {model:$model,input:[{role:"user",content:[
+    {type:"input_audio",audio_url:("data:audio/wav;base64," + .),
+     format:{type:"audio/wav"}},
+    {type:"input_text",text:"Summarize this recording."}
+  ]}],truncation:"disabled",store:false}' |
+  curl -sS http://127.0.0.1:54800/v1/responses \
+    -H 'Content-Type: application/json' --data-binary @-
+```
+
+The optional `format` object can be omitted for a WAV container. The audio
+validation, limits and live capability checks are the same as for Chat
+Completions. With `truncation=auto`, the native media token count determines
+which complete old turns can be removed; the latest audio is never shortened
+or silently dropped. Only inline user audio inputs are supported (no file IDs,
+remote sources, audio tool results, raw PCM inputs, or synthesized outputs).
 
 ## Generation and chat
 
