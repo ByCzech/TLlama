@@ -154,7 +154,7 @@ excluded. See [model ID rules](cli.md#http-client-basics).
 `GET /api/ps` returns a compact model summary by default: name/model, digest,
 size/size_vram, context_length, expires_at, details and runner.
 `GET /api/ps?detailed=true` (also `detailed=1`) adds generation, state, pid,
-leases, retirement_reason and the complete memory diagnostics. Invalid boolean
+leases, retirement_reason, the explicit `expires_never` flag and the memory diagnostics. Invalid boolean
 values return HTTP 400 through the Ollama validation handler. Consumers of the pre-1.2 diagnostic extensions must
 request detail explicitly. Both modes retain all owned generations and use the
 same size/placement policy; unknown values remain null.

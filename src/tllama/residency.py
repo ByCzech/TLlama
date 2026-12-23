@@ -579,7 +579,9 @@ class NativeResidency:
                     key: entry.definition.metadata[key] for key in ('arch', 'parameter_size', 'params', 'bits')
                     if key in entry.definition.metadata},
                 'context_length':(worker.props or {}).get('default_generation_settings', {}).get('n_ctx') if entry.loaded else None,
-                **({'memory': worker.memory_snapshot()} if detailed else {'memory_sizes': worker.memory_sizes()}),
+                **({'memory': worker.memory_snapshot(),
+                    'expires_never': not entry.retired and entry.keep_alive is None}
+                   if detailed else {'memory_sizes': worker.memory_sizes()}),
             })
         return result
 

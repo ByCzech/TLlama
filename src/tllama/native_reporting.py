@@ -253,5 +253,6 @@ def ollama_processes(generations, *, detailed=False, residency=None):
         })
         if detailed:
             models[-1].update(generation=entry['generation'], state=entry['state'], pid=entry['pid'],
-                             leases=entry['leases'], retirement_reason=entry['retirement_reason'], memory=memory)
+                             leases=entry['leases'], retirement_reason=entry['retirement_reason'],
+                             expires_never=entry.get('expires_never'), memory=memory)
     return {'models':models}

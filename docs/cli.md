@@ -154,7 +154,8 @@ is the capacity of auxiliary host buffers, for example mapped input weights
 or staging buffers. It is separate from allocated memory for inference.
 `tllama ps --detailed` adds host components and available per-device process
 residency. `tllama ps --json` returns Ollama-compatible sizes, and
-`tllama ps --detailed --json` includes the memory and lifecycle diagnostics.
+`tllama ps --detailed --json` includes the memory and lifecycle diagnostics. Worker expiry
+is shown as `forever` when the daemon identifies a model held indefinitely.
 
 Human sizes in list/ps tables and pull/create progress use binary units by
 default: B, KiB, MiB, GiB and TiB (powers of 1024). Set

@@ -143,7 +143,7 @@ def test_ps_uses_server_sizes_without_guessing_unknown_placement(cli_server, cap
         'runner': 'llamacpp', 'context_length': 2048, 'expires_at': None}]})
     assert main(['ps', '--host', cli_server['url']]) == 0
     out = capsys.readouterr().out
-    assert label in out and '2048' in out and 'llamacpp' in out and 'pinned' in out
+    assert label in out and '2048' in out and 'llamacpp' in out and 'forever' in out
 
 
 @pytest.mark.parametrize('field', ['modelfile', 'parameters', 'template', 'system', 'license'])

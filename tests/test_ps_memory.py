@@ -59,3 +59,13 @@ def test_ps_text_shows_spill_and_raw_residency_separately():
     detailed = processes_text(data, detailed=True)
     assert 'gtt 450 B' in detailed and 'GTT SPILL (estimate): 400 B' in detailed
     assert 'HOST EXTRA input_weights' in detailed
+
+
+def test_ps_forever_uses_explicit_state_even_with_compatibility_timestamp():
+    from tllama.cli_locale import timestamp_text
+    from tllama.cli_output import processes_text
+
+    row = {'name': 'demo', 'expires_at': '2319-04-04T22:20:00+00:00'}
+    assert 'forever' in processes_text({'models': [{**row, 'expires_never': True}]})
+    assert timestamp_text(row['expires_at']) in processes_text({'models': [{**row, 'expires_never': False}]})
+    assert timestamp_text(row['expires_at']) in processes_text({'models': [row]})

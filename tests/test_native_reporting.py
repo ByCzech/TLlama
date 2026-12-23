@@ -41,6 +41,7 @@ async def test_ps_reports_native_allocations_and_effective_context_without_extra
         assert model['size'] == int(16.5 * MIB) and model['size_vram'] == 0
         assert model['context_length'] == 2048 and model['runner'] == 'llamacpp'
         assert model['memory']['physical_residency_bytes'] is None
+        assert model['expires_never'] is True
         assert datetime.fromisoformat(model['expires_at']).year > datetime.now(timezone.utc).year + 20
     assert records(manager.test.roots[0], 'requests') == before
     assert len(manager.test.ledger) == 1
@@ -107,6 +108,7 @@ async def test_ps_reads_cannot_extend_idle_ttl(public):
         now[0] += 1
         [model] = await ps(client)
         assert model['leases'] == 0
+        assert model['expires_never'] is False
         remaining = (datetime.fromisoformat(model['expires_at']) - datetime.now(timezone.utc)).total_seconds()
         assert 5 - (now[0] - 1000) - 0.2 < remaining <= 5 - (now[0] - 1000) + 0.2
     now[0] = 1006

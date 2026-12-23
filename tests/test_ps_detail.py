@@ -35,7 +35,7 @@ def test_ps_wire_projection_and_boolean_query(client, payload, monkeypatch, quer
     telemetry.accept(NativeMemoryReport(payload))
     entry = {'model': 'demo', 'metadata': {'arch': 'qwen3', 'params': 1_000_000_000, 'bits': 'Q4_0'},
              'file_info': {'content_sha256': 'a' * 64}, 'context_length': 4096, 'expires_at': None,
-             'generation': 1, 'state': 'ready', 'pid': 123, 'leases': 0, 'retirement_reason': None}
+             'generation': 1, 'state': 'ready', 'pid': 123, 'leases': 0, 'retirement_reason': None, 'expires_never': True}
     seen = []
     def snapshot(*, detailed=True):
         seen.append(detailed)
@@ -45,8 +45,10 @@ def test_ps_wire_projection_and_boolean_query(client, payload, monkeypatch, quer
     assert response.status_code == 200
     [model] = response.json()['models']
     fields = {'name', 'model', 'digest', 'size', 'size_vram', 'context_length', 'expires_at', 'details', 'runner'}
-    assert set(model) == fields | ({'generation', 'state', 'pid', 'leases', 'retirement_reason', 'memory'} if detailed else set())
+    assert set(model) == fields | ({'generation', 'state', 'pid', 'leases', 'retirement_reason', 'expires_never', 'memory'} if detailed else set())
     assert (model['size'], model['size_vram']) == telemetry.sizes()
+    if detailed:
+        assert model['expires_never'] is True
     assert seen == [detailed]
 
 

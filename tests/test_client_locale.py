@@ -80,7 +80,7 @@ def test_numeric_grouping_applies_to_tables_and_all_verbose_measurements(czech_n
              'context_length': 262144, 'expires_at': None}
     text = processes_text({'models': [model]})
     assert '15,6 GiB' in text and 'CPU/GPU offload, VRAM ?' in text
-    assert '262\u202f144' in text and 'pinned' in text
+    assert '262\u202f144' in text and 'forever' in text
     stats = statistics({'eval_count': 12345, 'eval_duration': 1_000_000_000}, elapsed=2.5, first_text=0.25)
     assert '2,500 s' in stats and '0,250 s' in stats
     assert '12\u202f345 tokens' in stats and '12\u202f345,00 tok/s' in stats

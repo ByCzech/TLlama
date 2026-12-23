@@ -82,6 +82,13 @@ def _memory_details(inference, residency, *, decimal_units):
     return lines
 
 
+def _expires(model):
+    pinned = model.get('expires_never')
+    if pinned is True or pinned is None and 'expires_at' in model and model['expires_at'] is None:
+        return 'forever'
+    return timestamp_text(model.get('expires_at'))
+
+
 def processes_text(data, *, decimal_units=False, detailed=False):
     headers = ['SIZE', 'PLACEMENT', 'DEVICE', 'HOST EXTRA', 'CONTEXT', 'RUNNER', 'EXPIRES']
     blocks = []
@@ -98,7 +105,7 @@ def processes_text(data, *, decimal_units=False, detailed=False):
                devices or 'unknown', size_text(inference.get('host_extra_bytes'), decimal_units=decimal_units),
                number_text(model['context_length']) if type(model.get('context_length')) is int else 'unknown',
                model.get('runner') or 'unknown',
-               timestamp_text(model['expires_at']) if model.get('expires_at') else 'pinned']
+               _expires(model)]
         name = model.get('name') or model.get('model', '-')
         lines = [f'NAME: {name}  ID: {_id(model)}', _table(headers, [row])]
         if detailed:
