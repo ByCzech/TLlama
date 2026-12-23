@@ -13,8 +13,8 @@ These clients do not download missing models or require an Ollama daemon.
 
 The `tllama` import alias below refers to the third-party `ollama` client
 library, not a Python inference binding. The host must point to TLlama.
-Use **Chat Completions** with OpenAI clients: `/v1/responses` and
-`/v1/completions` are not implemented. The nonempty `api_key="tllama"` is an SDK
+Use **Chat Completions** for chat, or `/v1/completions` for single literal
+text prompts and FIM with `suffix`. `/v1/responses` is not implemented. The nonempty `api_key="tllama"` is an SDK
 placeholder, not TLlama public authentication. For a proxy requiring a real
 credential, configure that credential and its URL instead.
 

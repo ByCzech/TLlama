@@ -78,6 +78,49 @@ async def test_public_text_result_and_stream_use_one_native_worker(public, path,
         assert bodies[-1]['eval_duration'] == 200_100_000
 
 
+@pytest.mark.parametrize('stream', [False, True])
+async def test_openai_text_completion_is_literal_and_has_openai_shape(public, stream):
+    manager, client, name, _ = public
+    request = {'model': name, 'prompt': 'Raw prompt', 'stream': stream,
+               'max_tokens': 17, 'temperature': 0.1}
+    if stream:
+        request['stream_options'] = {'include_usage': True}
+    response = await client.post('/v1/completions', json=request)
+    assert response.status_code == 200, response.text
+    if stream:
+        frames = [line[6:] for line in response.text.splitlines() if line.startswith('data: ')]
+        assert frames[-1] == '[DONE]'
+        bodies = [json.loads(frame) for frame in frames[:-1]]
+        assert bodies[-1]['choices'] == []
+        assert bodies[-2]['choices'][0]['finish_reason'] == 'stop'
+    else:
+        bodies = [response.json()]
+        assert bodies[0]['choices'][0]['finish_reason'] == 'stop'
+    assert all(body['object'] == 'text_completion' and body['model'] == name for body in bodies)
+    assert len({body['id'] for body in bodies}) == 1
+    assert bodies[0]['id'].startswith('cmpl-')
+    assert ''.join(choice['text'] for body in bodies for choice in body['choices']) == 'Ahoj světe'
+    assert all(choice['logprobs'] is None for body in bodies for choice in body['choices'])
+    assert bodies[-1]['usage']['prompt_tokens'] == 25
+    [sent] = [r['body'] for r in records(manager.test.roots[0], 'requests') if r['path'] == '/completion']
+    assert sent['prompt'] == 'Raw prompt'
+    assert sent['temperature'] == 0.1 and sent['n_predict'] == 17
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('extra', [
+    {'prompt': ['one', 'two']}, {'prompt': [1, 2]}, {'n': 2}, {'best_of': 2},
+    {'echo': True}, {'logprobs': 0}, {'max_tokens': -1}, {'unknown_option': True},
+    {'stream_options': {'include_usage': True}},
+])
+async def test_openai_text_unsupported_inputs_fail_before_load(public, extra):
+    manager, client, name, _ = public
+    response = await client.post('/v1/completions', json={'model': name, 'prompt': 'hello', **extra})
+    assert response.status_code == 400
+    assert response.json()['error']['type'] == 'invalid_request_error'
+    assert not manager.test.ledger
+
+
 @pytest.mark.parametrize('path', ['/api/chat', '/api/generate'])
 async def test_public_preload_reuse_unload_zero_does_not_generate(public, path):
     manager, client, name, _ = public

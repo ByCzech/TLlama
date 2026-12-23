@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, Request, Response
-from tllama.schemas.openai import ChatCompletionRequest
+from tllama.schemas.openai import ChatCompletionRequest, CompletionRequest
 from tllama.backend import model_manager
 from tllama.native_routes import serve_native
 from tllama.schemas.embeddings import OpenAIEmbeddingRequest
@@ -29,6 +29,11 @@ async def retrieve_model_openai(model: str):
         if item["id"] == model:
             return _model_object(item)
     raise HTTPException(404, f"Model '{model}' not found")
+
+
+@router.post("/completions")
+async def completions(request: CompletionRequest, http_request: Request):
+    return await serve_native(model_manager, request, api="openai", kind="completion", http_request=http_request)
 
 
 @router.post("/chat/completions")

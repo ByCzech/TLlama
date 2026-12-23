@@ -1,6 +1,6 @@
 import math
 
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictFloat, StrictInt, StrictStr, Field, field_validator, model_validator
 from typing import List, Optional, Any, Dict, Union
 
 from tllama.helpers.common import normalize_keep_alive
@@ -90,3 +90,40 @@ class ChatCompletionRequest(GenerationRequest):
 
     # Some clients may send nested reasoning config instead
     reasoning: Optional[Dict[str, Any]] = None
+
+
+class CompletionRequest(BaseModel):
+    """Single text completion, optionally using the registered FIM recipe."""
+    model_config = ConfigDict(extra='forbid')
+    model: StrictStr = Field(min_length=1)
+    prompt: StrictStr
+    suffix: StrictStr | None = None
+    stream: StrictBool = False
+    stream_options: StreamOptions | None = None
+    temperature: float | None = None
+    top_p: float | None = None
+    max_tokens: StrictInt | None = Field(default=None, ge=0)
+    seed: StrictInt | None = None
+    frequency_penalty: StrictFloat | None = None
+    presence_penalty: StrictFloat | None = None
+    stop: StrictStr | list[StrictStr] | None = None
+    n: StrictInt = 1
+    best_of: StrictInt = 1
+    echo: StrictBool = False
+    logprobs: StrictInt | None = None
+    keep_alive: StrictStr | StrictInt | float | None = None
+
+    @field_validator('keep_alive', mode='before')
+    @classmethod
+    def valid_keep_alive(cls, value):
+        return ChatCompletionRequest.valid_keep_alive(value)
+
+    @model_validator(mode='after')
+    def supported_controls(self):
+        if self.n != 1 or self.best_of != 1:
+            raise ValueError('Only single completions (n=1, best_of=1) are supported')
+        if self.echo or self.logprobs is not None:
+            raise ValueError('echo and logprobs output are not integrated')
+        if self.stream_options is not None and not self.stream:
+            raise ValueError('stream_options requires stream=true')
+        return self

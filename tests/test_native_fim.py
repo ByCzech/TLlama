@@ -15,7 +15,7 @@ from tllama.helpers.model_toml import parse_model_toml, TomlModelError
 from tllama.main import app
 from tllama.native_fim import prepare_fim
 from tllama.native_routes import lease_metadata, serve_native
-from tllama.routers import ollama
+from tllama.routers import ollama, openai
 from tllama.schemas.ollama import OllamaGenerateRequest
 
 from test_native_manager import native_manager, records, wait_until
@@ -61,6 +61,7 @@ async def fim(native_manager, monkeypatch):
                                                   'STUB_PUBLIC_FIM': '1'}))
     manager._native._factory = factory
     monkeypatch.setattr(ollama, 'model_manager', manager)
+    monkeypatch.setattr(openai, 'model_manager', manager)
     await manager.start()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://public') as client:
         yield manager, client, name, toml, weights, settings
@@ -106,6 +107,28 @@ async def test_public_suffix_full_tokens_stops_sampling_and_stats(fim, stream, f
     assert sent['preserved_tokens'] == [VOCAB[i] for i in (pre, suf, mid, file)]
     assert not any(call['path'] == '/infill' for call in records(manager.test.roots[0], 'requests'))
     assert len(manager.test.ledger) == 1 and manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('stream', [False, True])
+async def test_openai_suffix_uses_same_fim_recipe(fim, stream):
+    manager, client, name, _, _, _ = fim
+    request = body(name, stream=stream, max_tokens=32, temperature=0)
+    response = await client.post('/v1/completions', json=request)
+    assert response.status_code == 200, response.text
+    if stream:
+        parts = [line[6:] for line in response.text.splitlines() if line.startswith('data: ')]
+        assert parts[-1] == '[DONE]'
+        result = [json.loads(part) for part in parts[:-1]]
+    else:
+        result = [response.json()]
+    assert ''.join(choice['text'] for item in result for choice in item['choices']) == 'a * b'
+    assert result[-1]['choices'][0]['finish_reason'] == 'stop'
+    [sent] = completions(manager)
+    pre, suf, mid, file = FAMILIES['codegemma']
+    assert sent['prompt'] == [6, pre] + [ord(c)+1000 for c in request['prompt']] + [suf] + [
+        ord(c)+1000 for c in request['suffix']] + [mid]
+    assert sent['n_predict'] == 32 and sent['temperature'] == 0
+    assert sent['stop'] == ['MODEL STOP', *(VOCAB[i] for i in (pre, suf, mid, file))]
 
 
 @pytest.mark.parametrize('order,expected', [('auto', [6,7,1120,8,1121,9]),

@@ -18,12 +18,12 @@ from tllama.helpers.reasoning_split import detect_reasoning_format, completion_r
 from tllama.helpers.thinking import normalize_think, openai_effort_values, uses_inkling_mini_template
 from tllama.helpers.vision import content_carries_images, request_carries_images, NO_MULTIMODAL_SUPPORT
 from tllama.native_api import (NativeAPI, ReplyContext, ollama_response, openai_response,
-                              ollama_stream, openai_stream, public_error)
+                              ollama_stream, openai_stream, openai_text_response, openai_text_stream, public_error)
 from tllama.native_config import _plain
 from tllama.native_disconnect import inference_until_disconnect
 from tllama.ollama_options import ollama_runtime_overrides
 from tllama.ollama_context import prepare_ollama_context, truncate_completion
-from tllama.native_fim import prepare_fim, validate_fim_input
+from tllama.native_fim import prepare_fim, prepare_fim_completion, validate_fim_input
 from tllama.native_tool_input import tool_options
 from tllama.native_requests import (NativeRequest, prepare_ollama_chat, prepare_openai_chat,
                                    prepare_completion, prepare_ollama_generate_chat,
@@ -104,6 +104,8 @@ def _validate(request, api, kind):
                 if request.template is not None:
                     raise ValueError("Images in /api/generate use the model template; request template is unsupported")
                 return _normalize_generate_messages(request)
+    elif kind == "completion":
+        validate_sampling_options(openai_sampling_options(request))
     else:
         openai_effort_values(request)
         validate_sampling_options(openai_sampling_options(request))
@@ -239,13 +241,25 @@ async def _serve_native(manager, request, *, api, kind):
         lease = await stack.enter_async_context(manager.acquire_native_model(
             request.model, keep_alive=keep_alive, operation="generation", **load_kwargs))
         context = ReplyContext(request.model, started_ns=started, acquired_ns=time.monotonic_ns())
+        if api == "openai" and kind == "completion":
+            context = replace(context, completion_id="cmpl-" + context.completion_id.removeprefix("chatcmpl-"))
         metadata = lease_metadata(lease)
         phase = "prepare"
         if normalized and any(content_carries_images(message['content']) for message in normalized):
             modalities = (lease.worker.props or {}).get('modalities')
             if not isinstance(modalities, dict) or modalities.get('vision') is not True:
                 raise ValueError(NO_MULTIMODAL_SUPPORT)
-        if kind == "completion" and normalized is not None:
+        if kind == "completion" and api == "openai":
+            options = openai_sampling_options(request)
+            if request.suffix is not None:
+                prepared = await prepare_fim_completion(request.prompt, request.suffix,
+                                                        options, lease, metadata)
+            else:
+                # The caller owns the prompt; no chat template, system message
+                # or hidden reasoning splitter is applied to text completions.
+                prepared = prepare_completion(request.prompt, options, resolved=lease.resolved,
+                                              metadata_info=metadata)
+        elif kind == "completion" and normalized is not None:
             prepared = prepare_ollama_generate_chat(request, resolved=lease.resolved, metadata_info=metadata,
                                                    normalized_messages=normalized)
         elif kind == "completion":
@@ -259,13 +273,15 @@ async def _serve_native(manager, request, *, api, kind):
         phase = "inference"
         if not request.stream:
             result = await native.result()
-            return ollama_response(result, context, kind=kind) if api == "ollama" else openai_response(result, context)
+            if api == "ollama":
+                return ollama_response(result, context, kind=kind)
+            return (openai_text_response if kind == "completion" else openai_response)(result, context)
 
         async def body():
             try:
                 async with native.stream() as events:
                     frames = (ollama_stream(events, context, kind=kind) if api == "ollama" else
-                              openai_stream(events, context, include_usage=bool(
+                              (openai_text_stream if kind == "completion" else openai_stream)(events, context, include_usage=bool(
                                   request.stream_options and request.stream_options.include_usage)))
                     async with aclosing(frames):
                         async for frame in frames:

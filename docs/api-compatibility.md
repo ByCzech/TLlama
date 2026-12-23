@@ -26,13 +26,22 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/api/create` | TLlama TOML definition creation and uploaded-file import |
 | GET | `/v1/models` | Registered models in OpenAI list shape |
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
+| POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
 | POST | `/v1/audio/speech` | Text synthesis to a complete `audio/wav` response |
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
-`/v1/responses` and `/v1/completions` are not implemented.
+`/v1/responses` is not implemented.
+
+`/v1/completions` accepts one string prompt, without chat rendering or
+reasoning extraction. A non-null `suffix` uses the same validated FIM recipe
+as Ollama generate. Sampling uses `temperature`, `top_p`, `max_tokens`,
+`stop`, `seed`, `frequency_penalty` and `presence_penalty` with existing
+model/server defaults. Both JSON and SSE are supported, including
+`stream_options.include_usage`. Multiple prompts, token arrays, multiple
+choices, echo and logprobs are unsupported (HTTP 400).
 Framework `/docs`, `/redoc`, `/openapi.json` and `/docs/oauth2-redirect` are
 disabled. A private worker's `/completion`, `/infill`,
 `/props` or `/tllama/memory` is not automatically a public TLlama route.

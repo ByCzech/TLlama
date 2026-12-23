@@ -12,7 +12,10 @@ curl -s http://127.0.0.1:54800/api/generate \
 ```
 
 Choose a model with a verified FIM recipe; this example does not certify the
-resulting code. There is no public `/v1/completions` or native `/infill` proxy.
+resulting code. OpenAI `/v1/completions` selects the same recipe when a
+non-null `suffix` is supplied (including an explicitly empty suffix).
+It uses OpenAI sampling fields such as `max_tokens` instead of Ollama
+`options.num_predict`. There is no public native `/infill` proxy.
 
 ## Recipes and boundaries
 
