@@ -32,12 +32,6 @@ class MessagesInput(BaseModel):
     tools: list[dict] | None = None
     tool_choice: dict | None = None
 
-    @model_validator(mode='after')
-    def supported_tools(self):
-        if self.tools or self.tool_choice is not None:
-            raise ValueError('Messages tools are not integrated yet')
-        return self
-
 
 class MessagesRequest(MessagesInput):
     max_tokens: StrictInt = Field(ge=1, lt=2**31)

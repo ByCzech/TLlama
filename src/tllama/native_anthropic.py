@@ -1,8 +1,11 @@
 """Anthropic Messages adaptation over the shared native chat contract."""
 
 from dataclasses import dataclass
+import json
 
 from tllama.native_requests import openai_sampling_options, prepare_chat
+from tllama.native_tool_input import tool_options
+from tllama.native_tools import argument_object
 from tllama.schemas.openai import ChatCompletionRequest
 from tllama.worker import WorkerProtocolError
 
@@ -64,6 +67,77 @@ def _system(value):
     return ''.join(texts)
 
 
+def _tool_use(block):
+    _keys(block, {'type', 'id', 'name', 'input'}, 'tool_use')
+    arguments = block.get('input')
+    if not isinstance(arguments, dict):
+        raise ValueError('tool_use.input must be an object')
+    try:
+        arguments = json.dumps(arguments, ensure_ascii=False, allow_nan=False)
+        arguments.encode('utf-8')
+    except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
+        raise ValueError('tool_use.input must be finite JSON') from exc
+    return {'type': 'function', 'id': _string(block.get('id'), 'tool_use.id', nonempty=True),
+            'function': {'name': _string(block.get('name'), 'tool_use.name', nonempty=True),
+                         'arguments': arguments}}
+
+
+def _tool_result(block):
+    _keys(block, {'type', 'tool_use_id', 'content', 'is_error'}, 'tool_result')
+    value = block.get('content', '')
+    if isinstance(value, list):
+        texts = []
+        for part in value:
+            if not isinstance(part, dict) or part.get('type') != 'text':
+                raise ValueError('Only text tool results are integrated')
+            texts.append(_text_block(part))
+        value = ''.join(texts)
+    value = _string(value, 'tool_result.content')
+    failed = block.get('is_error', False)
+    if type(failed) is not bool:
+        raise ValueError('tool_result.is_error must be a boolean')
+    # The common native chat history has no separate error bit. Make a
+    # caller-declared failure visible as text, without claiming native support.
+    if failed:
+        value = 'Tool execution error:\n' + value
+    return {'role': 'tool', 'tool_call_id': _string(block.get('tool_use_id'), 'tool_result.tool_use_id', nonempty=True),
+            'content': value}
+
+
+def _tools(request):
+    tools = None if request.tools is None else []
+    for tool in request.tools or []:
+        _keys(tool, {'type', 'name', 'description', 'input_schema', 'strict'}, 'Messages tool')
+        if tool.get('type', 'custom') != 'custom':
+            raise ValueError('Only caller-executed custom tools are supported')
+        schema = tool.get('input_schema')
+        if not isinstance(schema, dict) or schema.get('type') != 'object':
+            raise ValueError('tool.input_schema must be an object JSON schema')
+        function = {'name': _string(tool.get('name'), 'tool.name', nonempty=True), 'parameters': schema}
+        for key in ('description', 'strict'):
+            if tool.get(key) is not None:
+                function[key] = tool[key]
+        tools.append({'type': 'function', 'function': function})
+    choice, parallel = None, None
+    if request.tool_choice is not None:
+        value = request.tool_choice
+        kind = value.get('type')
+        _keys(value, {'type', 'disable_parallel_tool_use'} | ({'name'} if kind == 'tool' else set()), 'tool_choice')
+        if kind == 'tool':
+            choice = {'type': 'function', 'function': {'name': _string(value.get('name'), 'tool_choice.name', nonempty=True)}}
+        elif kind in ('auto', 'any', 'none'):
+            choice = 'required' if kind == 'any' else kind
+        else:
+            raise ValueError('Unsupported Messages tool_choice')
+        if 'disable_parallel_tool_use' in value:
+            disabled = value['disable_parallel_tool_use']
+            if type(disabled) is not bool:
+                raise ValueError('disable_parallel_tool_use must be a boolean')
+            parallel = not disabled
+    tool_options(tools, choice, parallel)
+    return tools, choice, parallel
+
+
 def _messages(request):
     result = []
     if request.system is not None:
@@ -79,11 +153,21 @@ def _messages(request):
             continue
         if not isinstance(content, list) or not content:
             raise ValueError('Messages content must be text or nonempty content blocks')
-        parts, thinking = [], []
+        parts, thinking, calls, results = [], [], [], []
         for block in content:
             if not isinstance(block, dict):
                 raise ValueError('Messages content block must be an object')
             kind = block.get('type')
+            if calls and kind != 'tool_use':
+                raise ValueError('Only tool_use blocks may follow a tool_use in one assistant turn')
+            if kind == 'tool_result' and role == 'user':
+                if parts:
+                    raise ValueError('tool_result blocks must precede ordinary user content')
+                results.append(_tool_result(block))
+                continue
+            if kind == 'tool_use' and role == 'assistant':
+                calls.append(_tool_use(block))
+                continue
             if kind == 'text':
                 parts.append({'type': 'text', 'text': _text_block(block)})
             elif kind == 'image' and role == 'user':
@@ -92,11 +176,15 @@ def _messages(request):
                 thinking.append(_thinking_block(block))
             else:
                 raise ValueError(f'Unsupported Messages content block: {kind!r}')
-        mapped = {'role': role, 'content': parts or ''}
-        if thinking:
-            mapped['reasoning'] = ''.join(thinking)
-        result.append(mapped)
-    if result[-1]['role'] != 'user':
+        result.extend(results)
+        if parts or thinking or calls or not results:
+            mapped = {'role': role, 'content': parts or ''}
+            if thinking:
+                mapped['reasoning'] = ''.join(thinking)
+            if calls:
+                mapped['tool_calls'] = calls
+            result.append(mapped)
+    if result[-1]['role'] not in ('user', 'tool'):
         raise ValueError('Assistant prefill is not integrated; the last message must be a user turn')
     return result
 
@@ -107,12 +195,13 @@ def chat_request(request):
     if thinking and thinking.type == 'disabled' and effort is not None:
         raise ValueError('output_config.effort conflicts with disabled thinking')
     think = effort if effort is not None else (thinking.type != 'disabled' if thinking else None)
+    tools, choice, parallel = _tools(request)
     return MessagesChatRequest(
         model=request.model, messages=_messages(request),
         stream=request.stream, temperature=request.temperature, top_p=request.top_p,
         max_tokens=request.max_tokens, stop=request.stop_sequences,
         think=think, budget_tokens=thinking.budget_tokens if thinking else None,
-        top_k=request.top_k,
+        top_k=request.top_k, tools=tools, tool_choice=choice, parallel_tool_calls=parallel,
     )
 
 
@@ -140,7 +229,13 @@ def _usage(stats):
 
 
 def _stop_reason(result):
-    return {'stop': 'end_turn', 'length': 'max_tokens'}[result.finish_reason]
+    return {'stop': 'end_turn', 'length': 'max_tokens', 'tool_calls': 'tool_use'}[result.finish_reason]
+
+
+def _tool_block(call):
+    function = call['function']
+    return {'type': 'tool_use', 'id': call['id'], 'name': function['name'],
+            'input': argument_object(function['arguments'])}
 
 
 @dataclass
@@ -153,13 +248,13 @@ class MessagesReply:
                 'content': content, 'stop_reason': stop_reason, 'stop_sequence': None, 'usage': usage}
 
     def result(self, result, context):
-        if result.tool_calls or result.finish_reason == 'tool_calls':
-            raise WorkerProtocolError('Unexpected native tool calls')
         content = []
         if result.reasoning:
             # Raw local reasoning, not a Claude-signed thought or summary.
             content.append({'type': 'thinking', 'thinking': result.reasoning, 'signature': ''})
-        if result.content or not content:
+        if result.content or not content and result.finish_reason != 'tool_calls':
             content.append({'type': 'text', 'text': result.content})
+        if result.finish_reason == 'tool_calls':
+            content.extend(_tool_block(call) for call in result.tool_calls)
         return self.envelope(context, content=content, stop_reason=_stop_reason(result),
                              usage=_usage(result.stats))

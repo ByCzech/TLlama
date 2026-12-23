@@ -28,7 +28,7 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
 | POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools, JSON or typed SSE |
-| POST | `/v1/messages` | Stateless Anthropic text, inline images and local thinking |
+| POST | `/v1/messages` | Stateless Anthropic text, inline images, local thinking and custom tools |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
@@ -81,6 +81,15 @@ unknown counts are null, not fabricated. Native chat does not distinguish an
 EOS from a matching stop sequence in its finish_reason; both are reported
 as end_turn with stop_sequence=null. HTTP errors on the Messages routes
 use Anthropic's type=error envelope rather than the OpenAI envelope.
+
+Caller-executed custom tools use `name`, `input_schema` and optional
+`description` and `strict`. Tool choice auto, any, none, and named tool
+maps to the native chat tool controls, including disable_parallel_tool_use.
+Tool results must match the IDs returned in the assistant's tool_use blocks
+and precede other user content. String and text-block results are supported;
+is_error=true adds an explicit error prefix to the tool result text because
+native chat has no separate error bit. Incomplete native tool arguments at
+the output token limit are not exposed as executable calls.
 
 `/v1/completions` accepts one string prompt, without chat rendering or
 reasoning extraction. A non-null `suffix` uses the same validated FIM recipe

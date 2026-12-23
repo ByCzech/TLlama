@@ -104,3 +104,76 @@ async def test_messages_malformed_json_has_anthropic_error(public):
     _, client, _, _ = public
     response = await client.post('/v1/messages', content='{"broken":', headers={'content-type': 'application/json'})
     assert response.status_code == 400 and response.json()['type'] == 'error'
+
+
+def tool_body(name, **extra):
+    from test_native_public_tools import TOOLS, messages
+
+    tools = [{'name': item['function']['name'], 'input_schema': item['function']['parameters']} for item in TOOLS]
+    return request_body(name, messages=messages(), tools=tools, **extra)
+
+
+@pytest.mark.parametrize('mode', ['normal', 'growing-name'])
+async def test_messages_parallel_tool_cycle(public, monkeypatch, mode):
+    from test_native_public_tools import KEYS, TOOLS
+
+    manager, client, name, _ = public
+    monkeypatch.setenv('STUB_TOOLS', mode)
+    body = tool_body(name, tool_choice={'type': 'tool', 'name': 'lookup_record', 'disable_parallel_tool_use': False})
+    response = await client.post('/v1/messages', json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['stop_reason'] == 'tool_use'
+    blocks = [block for block in result['content'] if block['type'] == 'tool_use']
+    assert len({block['id'] for block in blocks}) == 2
+    assert [block['name'] for block in blocks] == ['lookup_record'] * 2
+    assert [block['input'] for block in blocks] == [{'key': key} for key in KEYS]
+    sent = calls(manager)[0]
+    assert sent['tools'] == TOOLS and sent['tool_choice'] == 'required' and sent['parallel_tool_calls'] is True
+    body['messages'] += [{'role': 'assistant', 'content': [
+        {'type': 'thinking', 'thinking': 'keep reasoning', 'signature': ''}, *result['content']]},
+        {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': block['id'],
+                                     'content': json.dumps({'marker': f'MARKER_{i}'})}
+                                    for i, block in enumerate(blocks)]}]
+    body['tool_choice'] = {'type': 'none'}
+    response = await client.post('/v1/messages', json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()['content'][-1]['text'] == 'MARKER_0 MARKER_1'
+    assert response.json()['stop_reason'] == 'end_turn'
+    replay = next(message for message in calls(manager)[1]['messages'] if message.get('tool_calls'))
+    assert replay['reasoning_content'] == 'keep reasoning'
+    assert [call['id'] for call in replay['tool_calls']] == [block['id'] for block in blocks]
+    assert [json.loads(call['function']['arguments']) for call in replay['tool_calls']] == [
+        block['input'] for block in blocks]
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+def test_messages_tool_result_error_and_following_user_text():
+    from tllama.native_anthropic import chat_request
+    from tllama.schemas.anthropic import MessagesRequest
+
+    body = request_body('model', messages=[
+        {'role': 'user', 'content': 'hello'},
+        {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 'call_1', 'name': 'fn', 'input': {}}]},
+        {'role': 'user', 'content': [
+            {'type': 'tool_result', 'tool_use_id': 'call_1', 'is_error': True,
+             'content': [{'type': 'text', 'text': 'failed'}]},
+            {'type': 'text', 'text': 'try again'}]}])
+    chat = chat_request(MessagesRequest(**body))
+    assert chat.messages[-2].role == 'tool' and chat.messages[-2].content == 'Tool execution error:\nfailed'
+    assert chat.messages[-1].role == 'user' and chat.messages[-1].content == [{'type': 'text', 'text': 'try again'}]
+
+
+@pytest.mark.parametrize('extra', [
+    {'tools': [{'type': 'web_search_20250305', 'name': 'web_search'}]},
+    {'tool_choice': {'type': 'any'}},
+    {'tools': [{'name': 'foo', 'input_schema': {'type': 'array'}}]},
+    {'messages': [{'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'missing', 'content': 'x'}]}]},
+    {'messages': [{'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 'id', 'name': 'fn', 'input': {}}]},
+                  {'role': 'user', 'content': 'missing result'}]},
+])
+async def test_messages_invalid_tools_rejected_before_load(public, extra):
+    manager, client, name, _ = public
+    response = await client.post('/v1/messages', json=request_body(name, **extra))
+    assert response.status_code == 400, response.text
+    assert not manager.test.ledger
