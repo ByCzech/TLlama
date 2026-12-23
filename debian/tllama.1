@@ -205,6 +205,10 @@ Optional events are pull_finished, create_finished and error. --bell and
 --no-bell override the enabled preference. stdout and JSON are unchanged;
 Ctrl+C cancellation does not notify.
 .SH PROCESS DIAGNOSTICS
+ps displays each model name and ID followed by inference SIZE, PLACEMENT,
+DEVICE, HOST EXTRA, CONTEXT, RUNNER and EXPIRES. An indefinite hold is shown
+as forever. PLACEMENT distinguishes known CPU/GPU assignment, unified memory,
+and estimated GTT spill where evidence permits; VRAM ? is not proof of local VRAM.
 ps --json returns the compact server summary. ps --detailed --json requests
 the complete TLlama memory and lifecycle diagnostics. ps --detailed displays
 the slot capacity, active and waiting requests, host buffer breakdown and

@@ -54,7 +54,8 @@ with strict.
 .TP
 .B --context-length N, --gpu-layers N
 Set context size per inference slot and GPU offload defaults. A context
-size of 0 uses the trained maximum. A GPU layer count of -1 offloads all layers.
+size of 0 permits native fitting when enabled, otherwise uses trained context.
+A GPU layer count of -1 offloads all layers.
 .TP
 .B --parallel N
 Set the default number of text generation slots per worker (1 by default).

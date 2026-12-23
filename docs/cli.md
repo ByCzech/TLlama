@@ -32,8 +32,8 @@ a short spelling of `--help`. The client commands are `list` (`ls`), `show`,
 ## Repository format
 
 New repositories use the explicit format-2 layout. Local imports use `create`
-and Hugging Face files use `pull`; `rebuildrepo` has been removed. Existing
-repositories require the offline [one-time converter](../tools/README.md), with
+and Hugging Face files use `pull`; `rebuildrepo` has been removed. Only repositories still using the old layout require the offline
+[one-time converter](../tools/README.md), with
 all daemons and writers stopped. See [model repositories](model-repositories.md).
 
 ## HTTP client basics
@@ -79,7 +79,8 @@ The displayed `ID` is the first 12 hexadecimal characters of the API `digest`:
 
 The parameter baseline is TLlama's built-in defaults, overlaid by GGUF values.
 Only differing TOML settings enter the parameter hash, including sampling,
-runtime, system/template, FIM and projector settings. Keys and values are
+runtime, system/template, FIM, projector and explicit embedding declaration
+settings (the unverified-reduction opt-in enters the parameter hash when true). Keys and values are
 serialized canonically; comments, TOML key order and equivalent typed values
 do not change the ID. Native float32 settings use their native precision for
 comparison with GGUF values. Explicit default values have no effect on ID.
@@ -199,11 +200,10 @@ The daemon logs start/completion of actual GGUF metadata reads and model SHA-256
 computation, including elapsed time. Cache hits do not produce those messages.
 The first listing can trigger this work; startup does not eagerly index models.
 
-Patch 0083 raised the metadata-cache revision from 7 to 8 because the extracted
-payload now includes general.license, general.license.name and general.license.link.
-The JSON envelope layout did not change, but old payloads do not contain those
-fields and must be refreshed. Digest-cache revision remains 1; this metadata
-refresh alone does not cause a full reread of weight contents for hashing.
+The metadata-cache schema is currently 9 (license metadata was added in
+revision 8 and RoPE defaults for ID comparison in revision 9). The separate
+digest-cache schema is 2, requiring stable file fingerprints across hashing.
+A metadata-only schema refresh does not invalidate a valid content digest.
 Existing valid persistent caches survive a daemon restart.
 
 ## Pull, remove and unload

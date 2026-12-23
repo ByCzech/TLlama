@@ -111,12 +111,18 @@ sections remain `[llm]`, `[mmproj]` and `[draft]`.
 
 ## OpenAI clients and scope
 
-Use Chat Completions for the implemented OpenAI-compatible chat API. The
+Use Chat Completions for chat, text Completions for literal prompts/FIM, or
+stateless Responses for caller-owned histories. The
 reviewed Python OpenAI client can forward supported extensions through
 `extra_body` and retains unknown response fields, including `reasoning` and
 `tllama.speculative`. This does not create support for a server field or route:
-Ollama `options.spec_type` is not an OpenAI top-level request option, and public
-Responses/audio/media APIs are not present in this release.
+Ollama `options.spec_type` is not an OpenAI top-level request option. The
+[public API](api-compatibility.md) now also covers inline audio in Chat
+Completions/Responses and file transcription/speech. Use raw HTTP if an SDK
+does not model a supported extension. Audio output in chat, remote/file-ID
+media, server-side Responses state and hosted tools remain unsupported.
+Anthropic Messages and count_tokens have their own JSON/SSE subset. The dated
+SDK probes above do not qualify these newer routes or model inference.
 
 Model files/server.toml, local repository maintenance and native backend
 installation remain local administration. There is no remote repo-maintenance

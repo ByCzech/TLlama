@@ -205,7 +205,7 @@ and sampling settings remain omitted, so native/model defaults keep applying.
 | `embedding.allow_unverified_dimensions` | `--allow-unverified-dimensions` / `--no-allow-unverified-dimensions` | `TLLAMA_EMBEDDING_ALLOW_UNVERIFIED_DIMENSIONS` | `false` |
 | `telemetry.memory_source` | `--memory-source` | `TLLAMA_MEMORY_SOURCE` | `auto` |
 | `telemetry.memory_compare` | `--memory-compare` / `--no-memory-compare` | `TLLAMA_MEMORY_COMPARE` | `false` |
-| `runtime.n_ctx` | `--context-length` | `TLLAMA_CONTEXT_LENGTH` | `0` = trained maximum per slot |
+| `runtime.n_ctx` | `--context-length` | `TLLAMA_CONTEXT_LENGTH` | `0` = native fitting or trained context |
 | `runtime.parallel` | `--parallel` | `TLLAMA_RUNTIME_PARALLEL` | `1` |
 | `runtime.device` | `--device` | `TLLAMA_RUNTIME_DEVICE` | automatic selection |
 | `runtime.n_gpu_layers` | `--gpu-layers` | `TLLAMA_RUNTIME_N_GPU_LAYERS` | native fit when automatic |

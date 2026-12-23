@@ -298,7 +298,9 @@ groups; other definitions and worker/publication reservations protect shared
 or busy weights. Use the local command `tllamad repo check` to check integrity
 without cleanup; `--hashes` independently verifies full weight content addresses.
 
-Existing repositories require the one-time offline [format-2 conversion](tools/README.md).
+Only repositories still using the old layout require the one-time offline
+[format-2 conversion](tools/README.md). Already converted repositories need
+no further conversion.
 Local additions use `create`; `rebuildrepo` has been removed. See [model-repositories.md](docs/model-repositories.md) and
 [configuration.md](docs/configuration.md).
 
@@ -323,8 +325,8 @@ File audio uses `/v1/audio/transcriptions` for transcription and
 Stateless `/v1/responses` supports text, inline images and structured output.
 Anthropic-compatible `/v1/messages` and `/v1/messages/count_tokens` use the
 same generation workers; see the [supported subset](docs/api-compatibility.md).
-Full Ollama parity and REPL conversation
-persistence remain separate work. Native TOML create is not an Ollama
+Full Ollama parity and server-side Responses conversation state remain
+separate work. The CLI already supports explicit local REPL conversation saves. Native TOML create is not an Ollama
 Modelfile parser or a full implementation of Ollama's structured create body.
 
 Third-party clients can use:

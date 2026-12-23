@@ -83,9 +83,10 @@ remain null. The misleading `excluded_host_bytes` field is replaced by these
 separate terms; the difference also includes mmap holes and padding.
 Detailed inventory `scope`, `precision`, sizes, buffers, assignments and
 allocation locality are unchanged. Both memory and API smoke scripts consume
-the same display derivation and no longer require weight-assignment GPU bytes
-to equal device-buffer capacity. The client only formats server-provided
-sizes and their ratio; it does not infer placement from a GGUF size or layers.
+the same compatibility derivation and no longer require weight-assignment
+GPU bytes to equal device-buffer capacity. Human `ps` instead formats
+`memory.inference` and the optional residency estimate; it does not infer
+placement from a GGUF size or layer count. JSON compatibility sizes are unchanged.
 
 ## Source selection
 
@@ -95,16 +96,17 @@ partial/unavailable; only a failed observation permits the separate log fallback
 Native mode does not replace missing native data with log totals. Log mode uses
 the independently audited initial-load parser. `memory_compare=true` retains
 both observations for comparison without merging their IDs or measurements.
-`/api/ps` reads cached observations; polling does not reset TTL or load a model.
+Compact `/api/ps` reads cached observations; detailed ps additionally reads
+process DRM counters where available. Neither resets TTL nor loads a model.
 
 ## Optional tensor diagnostics (0117)
 
 `WorkerLaunchSpec.memory_tensor_diagnostics` is an internal diagnostic setting,
 an integer from 0 to 4096. Its default 0 emits no native flag and preserves
 ordinary startup with older workers. A positive value passes the explicit
-`--memory-tensor-diagnostics N` argument; inherited `LLAMA_ARG_*` settings are
-still removed. No daemon setting, model TOML field or general native-args
-passthrough is introduced. Enabling it requires a native build supporting the
+`--memory-tensor-diagnostics N` argument; inherited `LLAMA_ARG_*` settings are filtered by default. This internal field
+has no dedicated daemon/model setting; the separately documented
+`[engine].args` and `inherit_llama_args` controls remain available. Enabling it requires a native build supporting the
 flag; this does not change any supported/default fingerprint.
 
 When present, `memory.weight_storage.tensor_diagnostics` follows the pinned

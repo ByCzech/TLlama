@@ -13,7 +13,7 @@ OPTIONS = (
     ('backend-priority', 'engine.backend_priority', 'TLLAMA_BACKEND_PRIORITY', 'Comma-separated backend names; default CUDA,ROCm,SYCL,Vulkan; empty = CPU only'),
     ('device', 'runtime.device', 'TLLAMA_RUNTIME_DEVICE', 'Global native device default; unset = automatic backend priority'),
     ('parallel', 'runtime.parallel', 'TLLAMA_RUNTIME_PARALLEL', 'Slots per text generation worker; default 1'),
-    ('context-length', 'runtime.n_ctx', 'TLLAMA_CONTEXT_LENGTH', 'Global context default; 0 (default) = trained maximum'),
+    ('context-length', 'runtime.n_ctx', 'TLLAMA_CONTEXT_LENGTH', 'Context per slot; 0 (default) = native fitting or trained context'),
     ('gpu-layers', 'runtime.n_gpu_layers', 'TLLAMA_RUNTIME_N_GPU_LAYERS', 'GPU layer count; -1 = all'),
     ('threads', 'runtime.n_threads', 'TLLAMA_RUNTIME_N_THREADS', 'Evaluation threads; unset = native automatic'),
     ('threads-batch', 'runtime.n_threads_batch', 'TLLAMA_RUNTIME_N_THREADS_BATCH', 'Prompt evaluation threads; unset = native automatic'),

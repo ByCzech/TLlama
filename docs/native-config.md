@@ -1,7 +1,8 @@
 # Native configuration
 
-Default runtime fingerprint: **b11850-0e9433bfd3**; previously supported builds
-remain accepted. See [runtime-audit-070.md](runtime-audit-070.md) for the
+Default generation/embedding runtime fingerprint in the current source:
+**b13368-e9b506b2f2**; previously supported builds remain accepted. See
+[runtime-audit-120.md](runtime-audit-120.md) for the
 independent feature audit sets and actual tested configurations.
 The native configuration modules do
 not import llama-cpp-python. Their vocabulary is TLlama-owned and pinned to the
@@ -22,7 +23,7 @@ process. Missing device selection defers backend selection until worker startup.
 | Setting | Native migration policy |
 |---|---|
 | `device` | Model TOML `[runtime].device` > global daemon configuration > automatic backend priority |
-| Context | Request `num_ctx` > TOML `n_ctx` > global context per slot; global default 0 = trained maximum |
+| Context | Request `num_ctx` > TOML `n_ctx` > global context per slot; global default 0 allows native fitting or trained context |
 | Parallel slots (text generation) | Request `num_parallel` > model TOML `parallel` > daemon setting; default 1 |
 | GPU layers | Explicit placement retains default `all`; automatic placement fits unset GPU layer count natively; explicit counts retained on GPU attempts |
 | CPU | `device=none` forces layers 0, operation/KV/projector offload disabled; explicit contradictory offload rejected |

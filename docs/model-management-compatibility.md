@@ -70,7 +70,10 @@ tllama --host 127.0.0.1:54800 pull namespace/repository/path/to/model.gguf
 The `.gguf` suffix may be omitted. With `model_ext`, give `model` without the
 extension to append. The supplied `model_ext` includes its leading dot, or is
 `""` to use the exact remote name. TLlama reads the GGUF header regardless of
-that extension. `model` takes precedence over legacy `name`.
+that extension. `model` takes precedence over legacy `name`. For split GGUF groups, specify
+the first shard; TLlama retrieves and validates the whole group, reports the
+active shard and registers the shared basename. See
+[repository pull rules](model-repositories.md#pull-from-hugging-face).
 
 Omitted/true/null `stream` returns NDJSON progress. With `stream: false`, the
 response is a single JSON object. Both success forms include `status: "success"`,

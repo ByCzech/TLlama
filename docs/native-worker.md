@@ -12,7 +12,8 @@ see [native-config.md](native-config.md).
 
 Workers use one slot by default and accept a configurable positive slot count
 for text generation. The standalone launch contract's default context of 2048
-per slot does not change the public default of 0 (trained maximum). Automatic placement permits native fitting; explicit
+per slot does not change the public default of 0 (native fitting when enabled,
+otherwise trained context). Automatic placement permits native fitting; explicit
 placement and context shifting follow the model/request contract. K/V types
 remain independent; public defaults are documented in [native-config.md](native-config.md).
 

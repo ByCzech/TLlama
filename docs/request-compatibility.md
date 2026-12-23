@@ -61,9 +61,11 @@ Both `/api/embed` and legacy `/api/embeddings` accept `options.num_ctx`,
 validation and immutable worker reload/reuse policy as generation requests.
 The overrides also apply to empty-input preload requests; they do not edit TOML.
 Sampling, context-shifting and MTP options are rejected for embeddings, including
-before an empty-input unload. Vector dimensions and normalization are unchanged.
+before an empty-input unload. Modern embedding routes can reduce dimensions
+under the [declared-support/explicit-override policy](embedding-api.md#dimensions-and-encoding);
+legacy output dimensions and normalization are unchanged.
 
-## Unintegrated generation controls
+## Generation controls and remaining restrictions
 
 Generation routes recognize `logprobs`, `top_logprobs` and
 `_debug_render_only`. Enabling them returns HTTP 400 before loading, unloading

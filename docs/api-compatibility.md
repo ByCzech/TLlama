@@ -13,7 +13,7 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/health` | Frontend health; not a loaded-model/kernel qualification |
 | GET, HEAD | `/api/version` | Installed TLlama Python distribution version, or `0.0.0-dev` without metadata |
 | GET, HEAD | `/api/tags` | Registered model definitions and offline GGUF details |
-| POST | `/api/show` | Model details, original TOML, template, capabilities and license identifier |
+| POST | `/api/show` | Model details, ordered artifact files, original TOML, template, capabilities and license identifier |
 | GET | `/api/ps` | Owned worker generations and memory provenance |
 | POST | `/api/generate` | Raw/rendered text, configured inline images or supported nonempty FIM suffix, full or streamed |
 | POST | `/api/chat` | Chat, thinking, modern tools and configured inline images, full or streamed |
@@ -296,7 +296,10 @@ names such as CUDA, ROCm and Vulkan are not runner names. `/api/tags` and
 OpenAI routes do not add a runner field.
 
 Pull accepts `namespace/repository/path/to/file[.gguf]`, adding `.gguf` when
-omitted. It is not an Ollama registry tag or a Hugging Face browser URL. See
+omitted. Optional `model_ext` appends an explicit suffix (including an empty
+string) to an extensionless reference. For a split GGUF, give the first shard;
+all declared siblings are downloaded and the common basename is registered.
+It is not an Ollama registry tag or a Hugging Face browser URL. See
 [model-repositories.md](model-repositories.md) for storage and permissions.
 `/api/create` accepts TLlama TOML plus its explicit upload map; it does not parse
 Ollama Modelfiles or the full Ollama structured create schema. Copy/import,
@@ -359,7 +362,12 @@ remain independent. See [runtime-audit-070.md](runtime-audit-070.md).
 - [Vision](native-vision.md): inline base64/data URLs on chat APIs with a configured
   projector and live capability. Remote URLs, local paths and unsupported media
   parts fail before admission. `/api/generate` also accepts inline `images` with
-  a configured projector and live vision support; audio remains unsupported.
+  a configured projector and live vision support; audio on Ollama routes
+  remains unsupported.
+- [Audio](#audio-input-in-chat-completions): inline WAV user inputs on
+  Chat Completions and Responses; live native audio capability and context
+  count required. [File transcription](#file-transcription) and
+  [speech synthesis](#file-speech-synthesis) use separate endpoints.
 - [Embeddings](embedding-api.md): explicit embedding mode and verified pooled
   semantic metadata, literal input, exact token limits and checked native vectors.
   Modern routes support their documented image extension; legacy is text-only.

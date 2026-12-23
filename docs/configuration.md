@@ -65,7 +65,9 @@ generation while it drains. A GGUF cannot say how long to keep one in memory.
 
 | Setting | Precedence, strongest first |
 |---|---|
-| Context length | request `num_ctx` → model `[runtime].n_ctx` → global configuration → `0`, meaning trained maximum |
+| Context length per slot | request `num_ctx` → model `[runtime].n_ctx` → global configuration → `0`, using native fitting or trained context |
+| Parallel generation slots | request `options.num_parallel` → model `[runtime].parallel` → global configuration → 1 |
+| Unverified embedding reduction | model `[embedding].allow_unverified_dimensions` → global configuration → false |
 | Load parameters | supported request runner options → model `[runtime]` → global configuration → TLlama/native defaults |
 | K/V cache type | model `[runtime]` → global configuration → `f16`; expand shorthand within each layer |
 | Sampling | request controls → model `[sampling]` → explicit global sampling → GGUF `general.sampling.*` → TLlama baseline |
@@ -198,9 +200,13 @@ How long in-memory metadata stays valid, in seconds. Default `300.0`. `0` or mor
 
 ### `TLLAMA_CONTEXT_LENGTH`
 
-Default context length. Default `0`, meaning the model's trained maximum. `0` or more.
+Requested context per slot. Default `0` permits native fitting when enabled,
+otherwise the trained maximum is used subject to runtime constraints. `0` or more.
 
-That differs from Ollama, whose `OLLAMA_CONTEXT_LENGTH` defaults to 4096. Whether a model's maximum fits depends on the KV cache type and flash attention: a large context with a quantized cache and flash attention on can take less memory than a modest one without.
+Ollama now documents VRAM-dependent context defaults rather than a universal
+4096-token default ([context guide](https://docs.ollama.com/context-length)).
+Whether a context fits depends on the model, slot count, K/V cache type and
+flash attention.
 
 Overridden per model by `[runtime] n_ctx`, per request by `num_ctx`.
 
@@ -377,7 +383,8 @@ jinja = """
 """
 ```
 
-The six sections above and optional `[fim]` are the supported sections. A name outside them is refused when the file is read, and so is a key inside a section that nothing acts on. That includes a section named in the plans but not yet implemented, `[lora]` among them: a file asking for an adapter and getting none would run and answer, which is a wrong answer rather than a missing feature.
+Supported sections are `[llm]`, `[mmproj]`, `[draft]`, `[runtime]`,
+`[sampling]`, `[system]`, `[template]`, `[fim]` and `[embedding]`. A name outside them is refused when the file is read, and so is a key inside a section that nothing acts on. That includes a section named in the plans but not yet implemented, `[lora]` among them: a file asking for an adapter and getting none would run and answer, which is a wrong answer rather than a missing feature.
 
 A misspelt section name is the mistake this catches that the per-section checks could not. `[smapling]` is valid TOML and reads as a section of its own, so every value under it used to be loaded and dropped in one go, leaving a file that looked obeyed. Shape counts as well: `[[runtime]]` is one bracket from `[runtime]` and means something else entirely, and a key written above the first section belongs to no section at all.
 
@@ -386,6 +393,9 @@ A misspelt section name is the mistake this catches that the per-section checks 
 `model` is a path relative to the repository root, under `data/<group-sha256>/`. `tllama create -f FILE` imports client-side `from` files into the server's shared `data/` storage and rewrites them to `model` in the stored TOML. Relative `from` paths are relative to the client's current working directory, regardless of FILE's location; the HTTP server does not read arbitrary server-side paths from this field. Exactly one of the two is required per section. A definition-only create with `model` reuses existing repository files without uploading them. See [CLI create/import](cli.md#create-and-import-models).
 
 A path escaping the repository root is refused. An `[mmproj]` is checked to be a projector.
+A `[draft]` references a compatible external speculative helper; see
+[native MTP](native-mtp.md), [DFlash](native-dflash.md) and
+[helper definitions](model-repositories.md#helper-definition-foundation).
 
 `[mmproj]` takes no keys beyond those two and the projector context settings below; an unrecognised one is refused when the file is read.
 
@@ -417,6 +427,15 @@ The supported parameters in [native-config.md](native-config.md), including `typ
 `n_ctx` is read here, but as one layer of the context-length chain rather than as a raw argument. `type_k`, `type_v` and `type_kv` take either a ggml type name or a raw integer.
 
 An unrecognised key is refused when the file is read.
+
+### `[embedding]`
+
+Optional `is_matryoshka` and `matryoshka_dimensions` describe the model's
+explicit embedding reduction support. `allow_unverified_dimensions`
+overrides the server policy in either direction. Default false preserves
+model declaration requirements; an explicit true allows unverified reduction
+with a warning. See [dimensions and encoding](embedding-api.md#dimensions-and-encoding)
+for the exact validation and normalization contract.
 
 ### `[sampling]`
 
