@@ -33,7 +33,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images/audio, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text`, plain text or typed SSE |
-| POST | `/v1/audio/speech` | Text synthesis to a complete WAV or raw PCM16 response |
+| POST | `/v1/audio/speech` | Text synthesis to a complete or streamed WAV/PCM16 response |
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
 `/v1/responses` accepts a string or a complete caller-owned history in
@@ -199,15 +199,38 @@ native default. Optional `lang` is a TLlama extension forwarded to the model's
 native TTS language selector; supported languages remain model-specific.
 The request supports up to 4096 characters in `input` and a 32 KiB JSON
 body. It accepts `response_format=wav` (default) or `pcm`, `speed=1` and
-`stream=false`. Binary speech streaming is not exposed: the qualified native
-wire path does not distinguish a mid-stream synthesis error from a normal
-end of the binary response. The complete mono PCM16 WAV is validated before
-sending it.
+`stream=false` (default) or `stream=true`. With streaming disabled, the
+complete mono PCM16 WAV is validated before sending it.
 For `pcm`, TLlama returns native signed little-endian 16-bit samples with
 the actual sample rate (and channel count for interleaved multichannel
 audio) in the `audio/pcm` Content-Type parameters. No resampling or conversion is
 performed by TLlama, and partial frames or invalid format metadata are
-rejected. Both formats retain the 16 MiB response limit.
+rejected. Both formats retain the 16 MiB total response limit.
+
+```bash
+curl -N --fail-with-body -sS http://127.0.0.1:54800/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"MODEL","input":"Hello, world!","response_format":"wav","stream":true}' \
+  -o speech-stream.wav
+```
+
+With `stream=true`, TLlama validates the native format and first complete
+audio frame before sending HTTP headers. It then forwards the audio
+incrementally, retaining only an incomplete frame or split header between
+chunks. The native streaming WAV format uses a canonical PCM16 header and
+can declare unknown lengths using `0xffffffff` in the RIFF and data size
+fields; it is forwarded unchanged. Use non-streaming for a fully validated,
+finalized WAV file. PCM has no WAV header.
+
+A detected error after headers (transport failure, invalid/incomplete
+frames, inconsistent known WAV length or exceeded size limit) aborts the
+binary HTTP response; no JSON, SSE or artificial terminator is inserted
+into the audio. Disconnect releases the request and its worker slot.
+**Native limitation:** the current TTS implementation can end the HTTP
+stream normally even when synthesis failed after the first audio chunk.
+For raw PCM or a WAV of unknown length, TLlama cannot distinguish that
+case from successful synthesis. This limitation requires a native runtime
+fix, not a new public API.
 
 ## Audio input in Chat Completions
 

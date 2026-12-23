@@ -9,9 +9,10 @@ import logging
 import os
 import re
 import signal
+import struct
 import tempfile
 from collections import deque
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Mapping, Any
 
@@ -100,6 +101,54 @@ def _speech_pcm_format(content_type):
     if 'channels' in params:
         media_type += f';channels={channels}'
     return media_type + ';encoding=signed-int;bits=16', 2 * int(channels)
+
+
+def _speech_stream_wav_format(header):
+    """Native streaming WAV is a canonical PCM16 RIFF header, possibly unbounded."""
+    riff, riff_size, wave, fmt, fmt_size, encoding, channels, rate, byte_rate, alignment, bits, data, size = (
+        struct.unpack('<4sI4s4sIHHIIHH4sI', header))
+    if ((riff, wave, fmt, fmt_size, encoding, bits, data) !=
+            (b'RIFF', b'WAVE', b'fmt ', 16, 1, 16, b'data')
+            or not channels or not rate or alignment != channels * 2 or byte_rate != rate * alignment):
+        raise WorkerProtocolError('Native speech returned an invalid streaming PCM16 WAV header')
+    if riff_size == size == 0xffffffff:
+        return alignment, None
+    if size < alignment or size % alignment or riff_size != 36 + size:
+        raise WorkerProtocolError('Native speech returned an invalid streaming WAV length')
+    return alignment, 44 + size
+
+
+async def _speech_stream_chunks(response, frame_size):
+    """Forward complete frames; only buffer a split header or incomplete frame."""
+    header = None if frame_size is None else b''
+    expected = None
+    pending = bytearray()
+    received = emitted = 0
+    async for chunk in response.aiter_bytes():
+        received += len(chunk)
+        if received > _MAX_RESPONSE:
+            raise WorkerProtocolError('Native speech response exceeded the audio size limit')
+        pending.extend(chunk)
+        if header is None:
+            if len(pending) < 44:
+                continue
+            header = bytes(pending[:44])
+            del pending[:44]
+            frame_size, expected = _speech_stream_wav_format(header)
+            if expected is not None and expected > _MAX_RESPONSE:
+                raise WorkerProtocolError('Native speech response exceeded the audio size limit')
+        if expected is not None and received > expected:
+            raise WorkerProtocolError('Native speech exceeded its declared WAV length')
+        aligned = len(pending) - len(pending) % frame_size
+        if not aligned:
+            continue
+        body = header + bytes(pending[:aligned])
+        header = b''
+        del pending[:aligned]
+        emitted += len(body)
+        yield body
+    if not emitted or pending or (expected is not None and received != expected):
+        raise WorkerProtocolError('Native speech returned empty or incomplete audio')
 
 
 class NativeWorker:
@@ -694,7 +743,8 @@ class NativeWorker:
             result['input_tokens_details'] = {'cached_tokens': cached}
         return result
 
-    async def speech(self, payload: Mapping[str, Any]) -> tuple[bytes, str]:
+    @asynccontextmanager
+    async def _speech_response(self, payload):
         self._require_mode(embedding=False)
         async with self._response('/v1/models', method='GET') as response:
             models = (await self._json_body(response)).get('data')
@@ -708,7 +758,6 @@ class NativeWorker:
         if not isinstance(outputs, list) or 'audio' not in outputs:
             raise WorkerRequestError(400, 'This model does not support audio output')
 
-        audio = bytearray()
         body = {**payload, 'model': self.spec.alias}
         pcm = body.get('response_format') == 'pcm'
         async with self._response('/v1/audio/speech', body) as response:
@@ -716,14 +765,19 @@ class NativeWorker:
             if pcm:
                 media_type, frame_size = _speech_pcm_format(content_type)
             else:
-                media_type = 'audio/wav'
+                media_type, frame_size = 'audio/wav', None
                 if content_type.split(';', 1)[0].strip().lower() not in ('audio/wav', 'audio/x-wav'):
                     raise WorkerProtocolError('Native speech response is not a WAV file')
+            yield response, media_type, frame_size
+
+    async def speech(self, payload: Mapping[str, Any]) -> tuple[bytes, str]:
+        audio = bytearray()
+        async with self._speech_response(payload) as (response, media_type, frame_size):
             async for chunk in response.aiter_bytes():
                 if len(audio) + len(chunk) > _MAX_RESPONSE:
                     raise WorkerProtocolError('Native speech response exceeded the audio size limit')
                 audio.extend(chunk)
-        if pcm:
+        if frame_size is not None:
             if not audio or len(audio) % frame_size:
                 raise WorkerProtocolError('Native speech returned incomplete PCM16 audio frames')
         else:
@@ -732,6 +786,22 @@ class NativeWorker:
             except ValueError as exc:
                 raise WorkerProtocolError(f'Native speech returned an invalid WAV: {exc}') from exc
         return bytes(audio), media_type
+
+    @asynccontextmanager
+    async def speech_stream(self, payload: Mapping[str, Any]):
+        async with self._speech_response(payload) as (response, media_type, frame_size):
+            async with aclosing(_speech_stream_chunks(response, frame_size)) as chunks:
+                # Validate actual audio before committing HTTP response headers.
+                # A native error or empty/truncated first frame is still JSON/HTTP.
+                first = await anext(chunks)
+
+                async def body():
+                    yield first
+                    async for chunk in chunks:
+                        yield chunk
+
+                async with aclosing(body()) as stream:
+                    yield stream, media_type
 
     async def chat(self, payload: Mapping[str, Any]) -> dict:
         self._require_mode(embedding=False)

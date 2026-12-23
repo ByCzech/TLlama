@@ -223,9 +223,7 @@ async def read_speech(request):
     model = fields.model.strip()
     if not model or '\0' in model or not fields.input.strip() or '\0' in fields.input:
         raise HTTPException(400, 'Speech synthesis requires a model name and non-empty input')
-    if fields.stream:
-        raise HTTPException(400, 'Speech synthesis supports only a complete WAV or PCM response')
-    payload = {'input': fields.input, 'response_format': fields.response_format, 'stream': False}
+    payload = {'input': fields.input, 'response_format': fields.response_format, 'stream': fields.stream}
     if fields.voice is not None:
         voice = fields.voice.id if isinstance(fields.voice, SpeechVoice) else fields.voice
         if not voice.strip() or '\0' in voice:

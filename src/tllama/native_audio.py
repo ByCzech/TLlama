@@ -75,6 +75,8 @@ async def _stream_transcription(request, manager, model, fields, wav):
 
 async def speech_response(request, manager):
     model, payload = await read_speech(request)
+    if payload['stream']:
+        return await _stream_speech(request, manager, model, payload)
 
     async def synthesize():
         phase = 'load'
@@ -88,3 +90,32 @@ async def speech_response(request, manager):
         return Response(audio, media_type=media_type)
 
     return await inference_until_disconnect(request, synthesize)
+
+
+async def _stream_speech(request, manager, model, payload):
+    response = None
+
+    async def prepare():
+        nonlocal response
+        stack = AsyncExitStack()
+        phase = 'load'
+        try:
+            lease = await stack.enter_async_context(manager.acquire_native_model(model, operation='tts'))
+            phase = 'inference'
+            stream, media_type = await stack.enter_async_context(lease.worker.speech_stream(payload))
+            # The binary body must not contain JSON or an artificial terminal
+            # marker. Let failures after headers abort the HTTP body instead.
+            response = NativeStreamingResponse(stream, stack.pop_all(), media_type=media_type)
+            return response
+        except Exception as exc:
+            error = public_error(exc, api='openai', phase=phase)
+            raise HTTPException(error.status, error.message) from exc
+        finally:
+            await _settle_owned(asyncio.create_task(stack.aclose()))
+
+    try:
+        return await inference_until_disconnect(request, prepare)
+    except BaseException:
+        if response is not None:
+            await _settle_owned(asyncio.create_task(response._cleanup([])))
+        raise

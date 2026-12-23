@@ -1,6 +1,7 @@
 import asyncio
 import io
 import json
+import struct
 import wave
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ from tllama.audio_input import MAX_ASR_BYTES
 from tllama.main import app
 from tllama.native_audio import transcription_response
 from tllama.routers import openai
-from tllama.worker import NativeWorker
+from tllama.worker import NativeWorker, WorkerProtocolError
 from tllama.worker_config import WorkerLaunchSpec
 
 
@@ -437,7 +438,7 @@ async def test_speech_pcm_rejects_invalid_format_and_frames(audio_worker, media_
 
 @pytest.mark.parametrize('extra', [
     {'input': '   '}, {'input': 'a' * 4097}, {'response_format': 'mp3'},
-    {'speed': 2}, {'speed': True}, {'stream': True}, {'voice': ' '}, {'instructions': 'sing'},
+    {'speed': 2}, {'speed': True}, {'stream': 'true'}, {'voice': ' '}, {'instructions': 'sing'},
 ])
 async def test_speech_rejects_unsupported_input_before_acquiring_worker(audio_worker, extra):
     _, launches = audio_worker
@@ -507,3 +508,206 @@ async def test_speech_disconnect_during_native_response(audio_worker, format):
         await asyncio.wait_for(response, 2)
     assert launches[-1] is None and not worker._slot.locked()
     assert (await speak(json={'model': 'public', 'input': 'Hello again!', 'response_format': format})).content == audio
+
+def unknown_length_wav():
+    wav = bytearray(wav_bytes())
+    struct.pack_into('<I', wav, 4, 0xffffffff)
+    struct.pack_into('<I', wav, 40, 0xffffffff)
+    return bytes(wav)
+
+
+_PCM16 = 'audio/pcm;rate=24000;encoding=signed-int;bits=16'
+
+
+class FragmentedSpeech(httpx.AsyncByteStream):
+    def __init__(self, chunks):
+        self.chunks = chunks
+        self.closed = False
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            if isinstance(chunk, Exception):
+                raise chunk
+            yield chunk
+
+    async def aclose(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize('format,media_type,audio', [
+    ('wav', 'audio/wav', unknown_length_wav()),
+    ('wav', 'audio/wav', wav_bytes()),
+    ('pcm', _PCM16, b'\0\x01' * 160),
+    ('pcm', 'audio/pcm;rate=48000;channels=2;encoding=signed-int;bits=16', b'\0\x01\x02\x03' * 160),
+])
+async def test_speech_stream_preserves_fragmented_native_audio(audio_worker, format, media_type, audio):
+    worker, launches = audio_worker
+    source = FragmentedSpeech([audio[:7], audio[7:43], audio[43:47], audio[47:]])
+    calls = []
+
+    async def native(request):
+        calls.append(request.url.path)
+        if request.url.path == '/v1/models':
+            return native_model('audio')
+        assert json.loads(await request.aread()) == {
+            'model': 'private', 'input': 'Hello!', 'voice': 'female', 'lang': 'en',
+            'response_format': format, 'stream': True}
+        return httpx.Response(200, headers={'content-type': media_type}, stream=source)
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    result = await speak(json={'model': 'public', 'input': 'Hello!', 'voice': {'id': 'female'},
+                               'lang': 'en', 'response_format': format, 'stream': True})
+    assert result.status_code == 200 and result.headers['content-type'] == media_type
+    assert 'content-length' not in result.headers and result.content == audio
+    assert source.closed and launches == [('public', 'tts'), None] and not worker._slot.locked()
+    assert calls == ['/v1/models', '/v1/audio/speech']
+
+
+@pytest.mark.parametrize('format,media_type,audio', [
+    ('wav', 'application/json', b'{}'),
+    ('wav', 'audio/wav', b'not a wav'),
+    ('wav', 'audio/wav', b'X' * 44),
+    ('wav', 'audio/wav', unknown_length_wav()[:44]),
+    ('wav', 'audio/wav', unknown_length_wav()[:45]),
+    ('wav', 'audio/wav', wav_bytes() + b'\0\0'),
+    ('pcm', _PCM16, b''),
+    ('pcm', _PCM16, b'\0'),
+    ('pcm', 'audio/pcm;rate=24000;encoding=float;bits=32', b'\0' * 4),
+])
+async def test_speech_stream_rejects_bad_first_audio_before_headers(audio_worker, format, media_type, audio):
+    worker, launches = audio_worker
+    source = FragmentedSpeech([audio])
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda req: native_model('audio') if req.url.path == '/v1/models' else
+        httpx.Response(200, headers={'content-type': media_type}, stream=source)), base_url='http://native')
+    result = await speak(json={'model': 'public', 'input': 'Hello!', 'response_format': format, 'stream': True})
+    assert result.status_code == 500 and 'error' in result.json()
+    assert source.closed and launches[-1] is None and not worker._slot.locked()
+
+
+@pytest.mark.parametrize('capable', [True, False])
+async def test_speech_stream_preheader_errors(audio_worker, capable):
+    worker, launches = audio_worker
+    calls = []
+
+    def native(request):
+        calls.append(request.url.path)
+        if request.url.path == '/v1/models':
+            return native_model('audio' if capable else 'text')
+        return httpx.Response(400, json={'error': {'message': 'Unknown voice'}})
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    result = await speak(json={'model': 'public', 'input': 'Hello!', 'stream': True})
+    assert result.status_code == 400
+    assert ('Unknown voice' if capable else 'does not support audio output') in result.json()['error']['message']
+    assert calls == (['/v1/models', '/v1/audio/speech'] if capable else ['/v1/models'])
+    assert launches[-1] is None and not worker._slot.locked()
+
+
+def speech_stream_request(format):
+    request = httpx.Request('POST', 'http://test/v1/audio/speech',
+                            json={'model': 'public', 'input': 'Hello!', 'response_format': format, 'stream': True})
+    messages = asyncio.Queue()
+    messages.put_nowait({'type': 'http.request', 'body': request.read()})
+    scope = {'type': 'http', 'method': 'POST', 'path': '/v1/audio/speech',
+             'headers': [(key.lower(), value) for key, value in request.headers.raw]}
+    return Request(scope, messages.get), messages
+
+
+@pytest.mark.parametrize('failure', ['native-transport', 'incomplete-frame', 'truncated-wav', 'size-limit'])
+async def test_speech_stream_aborts_public_http_body_on_detectable_failure(audio_worker, monkeypatch, failure):
+    worker, launches = audio_worker
+    format = 'wav' if failure == 'truncated-wav' else 'pcm'
+    media_type = 'audio/wav' if format == 'wav' else _PCM16
+    first = wav_bytes()[:64] if format == 'wav' else b'\0\x01' * 256
+    remainder = {'native-transport': [httpx.RemoteProtocolError('incomplete chunked read')],
+                 'incomplete-frame': [b'\0'], 'truncated-wav': [], 'size-limit': [b'\0' * 1024]}[failure]
+    if failure == 'size-limit':
+        monkeypatch.setattr('tllama.worker._MAX_RESPONSE', 1024)
+    source = FragmentedSpeech([first, *remainder])
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda req: native_model('audio') if req.url.path == '/v1/models' else
+        httpx.Response(200, headers={'content-type': media_type}, stream=source)), base_url='http://native')
+    request, messages = speech_stream_request(format)
+    response = await openai.speech(request)
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    with pytest.raises((WorkerProtocolError, httpx.RemoteProtocolError)):
+        await response(request.scope, messages.get, send)
+    assert sent[0]['type'] == 'http.response.start' and sent[0]['status'] == 200
+    assert b''.join(m['body'] for m in sent[1:]) == first
+    assert all(m.get('more_body') is True for m in sent[1:])
+    assert source.closed and launches[-1] is None and not worker._slot.locked()
+
+
+@pytest.mark.parametrize('format,after_headers', [('wav', False), ('wav', True), ('pcm', False), ('pcm', True)])
+async def test_speech_stream_disconnect_releases_transport_and_worker(audio_worker, format, after_headers):
+    worker, launches = audio_worker
+    waiting, closed = asyncio.Event(), asyncio.Event()
+    audio = unknown_length_wav() if format == 'wav' else b'\0\x01' * 160
+    media_type = 'audio/wav' if format == 'wav' else _PCM16
+    first = audio[:64] if after_headers else audio[:1]
+
+    class BlockingSpeech(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield first
+            waiting.set()
+            await asyncio.Future()
+
+        async def aclose(self):
+            closed.set()
+
+    async def native(request):
+        if request.url.path == '/v1/models':
+            return native_model('audio')
+        if json.loads(await request.aread())['stream']:
+            return httpx.Response(200, headers={'content-type': media_type}, stream=BlockingSpeech())
+        return httpx.Response(200, headers={'content-type': media_type},
+                              content=wav_bytes() if format == 'wav' else audio)
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    request, messages = speech_stream_request(format)
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    if after_headers:
+        response = await openai.speech(request)
+        task = asyncio.create_task(response(request.scope, messages.get, send))
+    else:
+        task = asyncio.create_task(openai.speech(request))
+    await asyncio.wait_for(waiting.wait(), 2)
+    if after_headers:
+        # The next native read is blocked, but the first audio is delivered.
+        assert any(m.get('body') == first for m in sent)
+    await messages.put({'type': 'http.disconnect'})
+    if after_headers:
+        await asyncio.wait_for(task, 2)
+    else:
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(task, 2)
+    assert closed.is_set() and launches[-1] is None and not worker._slot.locked()
+    result = await speak(json={'model': 'public', 'input': 'Hello again!', 'response_format': format})
+    assert result.status_code == 200
+    assert result.content == (wav_bytes() if format == 'wav' else audio)
+
+
+async def test_speech_stream_send_failure_releases_prepared_native_response(audio_worker):
+    worker, launches = audio_worker
+    source = FragmentedSpeech([b'\0\x01' * 160])
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda req: native_model('audio') if req.url.path == '/v1/models' else
+        httpx.Response(200, headers={'content-type': _PCM16}, stream=source)), base_url='http://native')
+    request, messages = speech_stream_request('pcm')
+    response = await openai.speech(request)
+
+    async def send(_):
+        raise OSError('client gone')
+
+    with pytest.raises(ClientDisconnect):
+        await response(request.scope, messages.get, send)
+    assert source.closed and launches[-1] is None and not worker._slot.locked()
