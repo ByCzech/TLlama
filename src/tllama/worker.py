@@ -527,11 +527,11 @@ class NativeWorker:
         return payload
 
     @asynccontextmanager
-    async def _response(self, path: str, body: dict):
+    async def _response(self, path: str, body: dict | None = None, **request_options):
         async with self._slot:
             self._check_ready()
             try:
-                async with self._client.stream("POST", path, json=body) as response:
+                async with self._client.stream("POST", path, json=body, **request_options) as response:
                     if response.status_code >= 400:
                         await self._json_body(response)
                     yield response
@@ -575,6 +575,20 @@ class NativeWorker:
         body = {**payload, "model": self.spec.alias}
         async with self._response("/v1/embeddings", body) as response:
             return await self._json_body(response)
+
+    async def transcribe(self, fields: Mapping[str, str], wav: bytes) -> str:
+        self._require_mode(embedding=False)
+        modalities = (self.props or {}).get('modalities')
+        if not isinstance(modalities, dict) or modalities.get('audio') is not True:
+            raise WorkerRequestError(400, 'This model does not support audio input')
+        data = {**fields, 'model': self.spec.alias, 'response_format': 'json', 'stream': 'false'}
+        files = {'file': ('audio.wav', wav, 'audio/wav')}
+        async with self._response('/v1/audio/transcriptions', data=data, files=files) as response:
+            reply = await self._json_body(response)
+        text = reply.get('text')
+        if not isinstance(text, str):
+            raise WorkerProtocolError('Native transcription lacks a text result')
+        return text
 
     async def chat(self, payload: Mapping[str, Any]) -> dict:
         self._require_mode(embedding=False)

@@ -312,7 +312,8 @@ resolved. See [memory reporting](native-memory.md) and [runtime audit](runtime-a
 
 These are useful shared capabilities, not all exclusive to TLlama. The current
 service has one native inference slot per worker; it does not advertise parallel
-batch serving within that worker. `/v1/responses`, `/v1/completions`, audio APIs
+batch serving within that worker. File transcription is available at
+`/v1/audio/transcriptions`. Audio synthesis, `/v1/responses`, `/v1/completions`
 and full Ollama compatibility remain separate work. The [API guide](api-compatibility.md)
 and [runtime audit](runtime-audit-070.md) specify the actual surface and tested scope.
 

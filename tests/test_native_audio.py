@@ -1,0 +1,160 @@
+import asyncio
+import io
+import wave
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from starlette.requests import ClientDisconnect, Request
+
+from tllama.audio_input import MAX_ASR_BYTES
+from tllama.main import app
+from tllama.native_audio import transcription_response
+from tllama.routers import openai
+from tllama.worker import NativeWorker
+from tllama.worker_config import WorkerLaunchSpec
+
+
+def wav_bytes(frames=160, rate=16000):
+    with io.BytesIO() as output:
+        with wave.open(output, 'wb') as wav:
+            wav.setparams((1, 2, rate, 0, 'NONE', 'not compressed'))
+            wav.writeframes(b'\x00\x01' * frames)
+        return output.getvalue()
+
+
+@pytest.fixture
+async def audio_worker(tmp_path, monkeypatch):
+    launches = []
+    worker = NativeWorker(WorkerLaunchSpec(model=tmp_path / 'model.gguf', device='none', alias='private'))
+    worker.props = {'modalities': {'audio': True}}
+    worker._check_ready = lambda: None
+
+    @asynccontextmanager
+    async def acquire(model, *, operation):
+        launches.append((model, operation))
+        try:
+            yield SimpleNamespace(worker=worker)
+        finally:
+            launches.append(None)
+
+    monkeypatch.setattr(openai, 'model_manager', SimpleNamespace(acquire_native_model=acquire))
+    yield worker, launches
+    if worker._client is not None:
+        await worker._client.aclose()
+
+
+async def transcribe(**kwargs):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        return await client.post('/v1/audio/transcriptions', **kwargs)
+
+
+async def test_transcription_routes_validated_wav_to_private_model(audio_worker):
+    worker, launches = audio_worker
+    wav = wav_bytes()
+    requests = []
+
+    async def native(request):
+        requests.append(request)
+        return httpx.Response(200, json={'text': 'Přepis', 'usage': {'ignored': True}})
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    result = await transcribe(data={'model': 'public', 'language': 'cs'}, files={'file': ('ignore.wav', wav)})
+    assert result.status_code == 200 and result.json() == {'text': 'Přepis'}
+    assert launches == [('public', 'asr'), None]
+    [request] = requests
+    assert request.method == 'POST' and request.url.path == '/v1/audio/transcriptions'
+    assert request.headers['content-type'].startswith('multipart/form-data; boundary=')
+    body = await request.aread()
+    assert wav in body and b'filename="audio.wav"' in body
+    assert b'name="model"\r\n\r\nprivate' in body and b'name="language"\r\n\r\ncs' in body
+    assert b'name="stream"\r\n\r\nfalse' in body and b'ignore.wav' not in body
+
+
+@pytest.mark.parametrize('variant,status', [
+    ('invalid-wav', 400), ('truncated-wav', 400), ('unsupported-format', 400),
+    ('duplicate-model', 400), ('stream', 400), ('too-long', 413),
+    ('too-large', 413), ('incomplete-form', 400), ('json', 415),
+])
+async def test_transcription_rejects_bad_input_before_acquiring_worker(audio_worker, variant, status):
+    _, launches = audio_worker
+    data, wav = {'model': 'public'}, wav_bytes()
+    files = None
+    if variant == 'invalid-wav':
+        wav = b'not a wav'
+    elif variant == 'truncated-wav':
+        wav = wav[:-2]
+    elif variant == 'unsupported-format':
+        data['response_format'] = 'srt'
+    elif variant == 'duplicate-model':
+        files = [('model', (None, 'other')), ('model', (None, 'public')), ('file', ('a.wav', wav))]
+        data = None
+    elif variant == 'stream':
+        data['stream'] = 'true'
+    elif variant == 'too-long':
+        wav = wav_bytes(frames=60 * 16000 + 1)
+    elif variant == 'too-large':
+        wav = b' ' * MAX_ASR_BYTES
+    elif variant == 'incomplete-form':
+        result = await transcribe(content=b'--b\r\nContent-Disposition: form-data; name="model"\r\n\r\npublic',
+                                  headers={'content-type': 'multipart/form-data; boundary=b'})
+    elif variant == 'json':
+        result = await transcribe(json={'model': 'public'})
+    if variant not in ('incomplete-form', 'json'):
+        result = await transcribe(data=data, files=files or {'file': ('a.wav', wav)})
+    assert result.status_code == status
+    assert launches == []
+
+
+async def test_transcription_requires_live_audio_capability(audio_worker):
+    worker, launches = audio_worker
+    worker.props = {'modalities': {'audio': False}}
+    result = await transcribe(data={'model': 'text'}, files={'file': ('a.wav', wav_bytes())})
+    assert result.status_code == 400
+    assert 'does not support audio input' in result.json()['error']['message']
+    assert launches == [('text', 'asr'), None]
+
+
+@pytest.mark.parametrize('status,payload,expected', [
+    (200, {'text': ''}, 200), (200, {'text': 42}, 500),
+    (400, {'error': {'message': 'unsupported input'}}, 400),
+])
+async def test_transcription_validates_native_result_and_releases_worker(audio_worker, status, payload, expected):
+    worker, launches = audio_worker
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(status, json=payload)),
+                                       base_url='http://native')
+    result = await transcribe(data={'model': 'public'}, files={'file': ('a.wav', wav_bytes())})
+    assert result.status_code == expected
+    assert launches[-1] is None
+    assert not worker._slot.locked()
+
+
+async def test_asr_disconnect_releases_lease_and_native_transport(audio_worker):
+    worker, launches = audio_worker
+    started = asyncio.Event()
+    calls = 0
+
+    async def native(request):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            await asyncio.Future()
+        return httpx.Response(200, json={'text': 'next'})
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    request = httpx.Request('POST', 'http://test/v1/audio/transcriptions',
+                            data={'model': 'public'}, files={'file': ('a.wav', wav_bytes())})
+    messages = asyncio.Queue()
+    await messages.put({'type': 'http.request', 'body': request.read()})
+    scope = {'type': 'http', 'method': 'POST', 'path': '/v1/audio/transcriptions',
+             'headers': [(key.lower(), value) for key, value in request.headers.raw]}
+    response = asyncio.create_task(transcription_response(Request(scope, messages.get), openai.model_manager))
+    await asyncio.wait_for(started.wait(), 2)
+    await messages.put({'type': 'http.disconnect'})
+    with pytest.raises(ClientDisconnect):
+        await asyncio.wait_for(response, 2)
+    assert not worker._slot.locked() and launches[-1] is None
+    result = await transcribe(data={'model': 'public'}, files={'file': ('a.wav', wav_bytes())})
+    assert result.json() == {'text': 'next'}

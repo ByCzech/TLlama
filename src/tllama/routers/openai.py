@@ -6,6 +6,7 @@ from tllama.schemas.embeddings import OpenAIEmbeddingRequest
 from tllama.native_embeddings import embedding_response
 from tllama.schemas.decision import DecisionRequest
 from tllama.native_decision import decision_response
+from tllama.native_audio import transcription_response
 
 router = APIRouter(prefix="/v1", tags=["OpenAI API"])
 
@@ -35,6 +36,11 @@ async def chat_completions(request: ChatCompletionRequest):
 @router.post('/embeddings')
 async def embeddings(request: OpenAIEmbeddingRequest, http_request: Request):
     return await embedding_response(http_request, model_manager, request, api='openai')
+
+
+@router.post('/audio/transcriptions')
+async def transcriptions(http_request: Request):
+    return await transcription_response(http_request, model_manager)
 
 
 @router.post('/systemone', tags=['Decision API extension'], openapi_extra={

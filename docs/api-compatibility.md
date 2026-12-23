@@ -27,9 +27,10 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/v1/models` | Registered models in OpenAI list shape |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
+| POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
-`/v1/responses`, `/v1/completions` and audio routes are not implemented.
+`/v1/responses` and `/v1/completions` are not implemented.
 Framework `/docs`, `/redoc`, `/openapi.json` and `/docs/oauth2-redirect` are
 disabled. A private worker's `/completion`, `/infill`,
 `/props` or `/tllama/memory` is not automatically a public TLlama route.
@@ -43,6 +44,20 @@ For generation models, `/api/show` adds offline `renderer`, `parser`,
 load/probe workers. These describe default chat configuration, not an active
 request; unknown templates stay empty rather than using a synthetic placeholder.
 See [show-diagnostics.md](show-diagnostics.md) for provenance and omissions.
+
+## File transcription
+
+```bash
+curl -sS http://127.0.0.1:54800/v1/audio/transcriptions \
+  -F 'model=MODEL' -F 'file=@recording.wav'
+```
+
+Register a main GGUF and its matching audio projector in the usual model
+TOML. TLlama checks the loaded worker for audio input. The multipart request
+accepts optional `language`, `response_format=json` and `stream=false`.
+Version one accepts mono PCM16 WAV at 8–48 kHz, up to 60 seconds and a
+6 MiB multipart body. The response is `{"text":"…"}`. Transcripts and
+supported languages depend on the loaded model.
 
 ## Generation and chat
 
