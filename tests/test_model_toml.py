@@ -299,3 +299,13 @@ class TestUnknownKeysAreRefused:
             parse_model_toml(
                 '[llm]\nmodel = "Local/m.gguf"\n[sampling]\ngrammar = "root ::= \\"a\\""\n'
             )
+
+
+@pytest.mark.parametrize('body', [
+    'allow_unverified_dimensions=1', 'is_matryoshka="true"',
+    'matryoshka_dimensions=[0]', 'matryoshka_dimensions=[true]',
+    'is_matryoshka=false\nmatryoshka_dimensions=[2]', 'unknown=true',
+])
+def test_invalid_embedding_declaration_is_not_silently_ignored(body):
+    with pytest.raises(TomlModelError):
+        parse_model_toml('[llm]\nmodel="Local/a.gguf"\n[embedding]\n' + body)

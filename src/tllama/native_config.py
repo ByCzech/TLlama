@@ -21,6 +21,7 @@ from tllama.native_cli import RUNTIME_OPTION_NAMES
 from tllama.native_params import freeze_values, kv_type_name, runtime_problem, SPEC_DRAFT_N_MAX_DEFAULT
 from tllama.worker_config import WorkerLaunchSpec
 from tllama.decision_contract import decision_type
+from tllama.embedding_contract import EmbeddingDimensionPolicy, resolve_dimension_policy
 from tllama.ollama_options import resolve_ollama_speculation
 from tllama.helpers.draft_metadata import active_draft
 
@@ -46,6 +47,7 @@ class ResolvedWorkerConfig:
     model_stop: tuple[str, ...] | None
     system_prompt: str | None
     fim_order: str = "auto"
+    embedding_dimensions: EmbeddingDimensionPolicy = field(default_factory=EmbeddingDimensionPolicy)
 
 
 def _plain(value):
@@ -209,7 +211,9 @@ def resolve_worker_config(
                                 freeze_values(sampling), freeze_values(virtual_spec.sampling) if virtual_spec else None,
                                 tuple(virtual_spec.stop) if virtual_spec else None,
                                 virtual_spec.system_prompt if virtual_spec else None,
-                                virtual_spec.fim_order if virtual_spec else "auto")
+                                virtual_spec.fim_order if virtual_spec else "auto",
+                                resolve_dimension_policy(config.allow_unverified_dimensions,
+                                                         virtual_spec.embedding if virtual_spec else {}))
 
 
 def build_native_sampling(opts: dict, metadata_info: dict | None = None, *,

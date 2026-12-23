@@ -202,6 +202,7 @@ and sampling settings remain omitted, so native/model defaults keep applying.
 | `[[lifecycle.device]]` | — | `TLLAMA_DEVICE_LIMITS` (JSON array, replaces whole list) | Empty; nonempty list implies global 0 unless explicitly set |
 | `lifecycle.janitor_interval` | `--janitor-interval` | `TLLAMA_JANITOR_INTERVAL` | `10` seconds |
 | `cache.metadata_ttl` | `--metadata-cache-ttl` | `TLLAMA_METADATA_CACHE_TTL` | `300` seconds |
+| `embedding.allow_unverified_dimensions` | `--allow-unverified-dimensions` / `--no-allow-unverified-dimensions` | `TLLAMA_EMBEDDING_ALLOW_UNVERIFIED_DIMENSIONS` | `false` |
 | `telemetry.memory_source` | `--memory-source` | `TLLAMA_MEMORY_SOURCE` | `auto` |
 | `telemetry.memory_compare` | `--memory-compare` / `--no-memory-compare` | `TLLAMA_MEMORY_COMPARE` | `false` |
 | `runtime.n_ctx` | `--context-length` | `TLLAMA_CONTEXT_LENGTH` | `0` = trained maximum per slot |

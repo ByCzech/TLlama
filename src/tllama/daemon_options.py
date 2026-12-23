@@ -35,6 +35,7 @@ BOOL_OPTIONS = (
     ('flash-attention', 'runtime.flash_attn', 'TLLAMA_RUNTIME_FLASH_ATTN', 'Global flash attention default; worker default false'),
     ('mmap', 'runtime.use_mmap', 'TLLAMA_RUNTIME_USE_MMAP', 'Global mmap default; worker default true'),
     ('mlock', 'runtime.use_mlock', 'TLLAMA_RUNTIME_USE_MLOCK', 'Global mlock default; worker default false'),
+    ('allow-unverified-dimensions', 'embedding.allow_unverified_dimensions', 'TLLAMA_EMBEDDING_ALLOW_UNVERIFIED_DIMENSIONS', 'Allow unverified embedding dimension reduction; default false'),
     ('memory-compare', 'telemetry.memory_compare', 'TLLAMA_MEMORY_COMPARE', 'Compare memory telemetry; default false'),
     ('ignore-unsupported-runner', 'engine.ignore_unsupported_runner', 'TLLAMA_IGNORE_UNSUPPORTED_RUNNER', 'Ignore unsupported model runner; default false'),
 )

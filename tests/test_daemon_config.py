@@ -166,3 +166,23 @@ def test_parallel_configuration_requires_positive_int32(tmp_path, count):
     config.write_text(f'[runtime]\nparallel = {count}\n')
     with pytest.raises(ConfigError, match='parallel'):
         load(config)
+
+
+def test_embedding_reduction_configuration_precedence(tmp_path):
+    file = tmp_path / 'server.toml'
+    file.write_text('[embedding]\nallow_unverified_dimensions=true\n')
+    key = 'embedding.allow_unverified_dimensions'
+    assert load().backend.allow_unverified_dimensions is False
+    server = load(file)
+    assert server.backend.allow_unverified_dimensions is True
+    assert load(file, environ={'TLLAMA_EMBEDDING_ALLOW_UNVERIFIED_DIMENSIONS': 'false'}).backend.allow_unverified_dimensions is False
+    assert load(file, {key: False}).backend.allow_unverified_dimensions is False
+    for global_allow, local in [(False, None), (True, None), (False, True), (True, False)]:
+        server = load(file, {key: global_allow})
+        spec = parse_model_toml('[llm]\nmodel="Local/m.gguf"\n' +
+                                ('' if local is None else f'[embedding]\nallow_unverified_dimensions={str(local).lower()}\n'))
+        resolved = resolve_worker_config(server.backend, Path('/models/m.gguf'), spec)
+        assert resolved.embedding_dimensions.allow_unverified is (global_allow if local is None else local)
+    file.write_text('[embedding]\nallow_unverified_dimensions=1\n')
+    with pytest.raises(ConfigError):
+        load(file)

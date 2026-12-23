@@ -207,7 +207,7 @@ remain independent. See [runtime-audit-070.md](runtime-audit-070.md).
 - [Embeddings](embedding-api.md): explicit embedding mode and verified pooled
   semantic metadata, literal input, exact token limits and checked native vectors.
   Modern routes support their documented image extension; legacy is text-only.
-  Arbitrary dimension reduction is unsupported.
+  Reduced dimensions require a model declaration or explicit unverified-reduction opt-in.
 - [Decision](decision-api.md): typed choice/score/noul requests and validated
   native probabilities/usage. This is protocol equivalence, not classifier
   accuracy; transport cancellation does not prove early GPU compute stop.

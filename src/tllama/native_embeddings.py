@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import math
+import logging
 import struct
 import time
 
@@ -18,6 +19,8 @@ from tllama.ollama_options import ollama_runtime_overrides, validate_ollama_opti
 from tllama.residency import _settle_owned
 from tllama.worker import WorkerProtocolError, WorkerRequestError
 
+
+logger = logging.getLogger(__name__)
 
 _NATIVE_EMBEDDING_JSON_BUDGET = 8 * 1024 * 1024
 
@@ -133,6 +136,15 @@ def _vectors(payload, count, dimension, tokens, *, normalized):
     return output, tokens
 
 
+def _reduce_vector(vector, dimensions):
+    prefix = vector[:dimensions]
+    norm = math.hypot(*prefix)
+    if not math.isfinite(norm) or norm == 0:
+        raise WorkerProtocolError('Reduced embedding prefix has invalid or zero norm')
+    fmt = f'<{dimensions}f'
+    return list(struct.unpack(fmt, struct.pack(fmt, *(value / norm for value in prefix))))
+
+
 async def serve_embeddings(manager, request, *, api, legacy=False):
     phase, started = 'prepare', time.monotonic_ns()
     try:
@@ -168,8 +180,17 @@ async def serve_embeddings(manager, request, *, api, legacy=False):
                         or modalities.get('vision') is not True):
                     raise ValueError(NO_MULTIMODAL_SUPPORT)
             dimensions = None if legacy else request.dimensions
-            if dimensions is not None and dimensions != contract.dimension:
-                raise ValueError(f'dimensions must equal this model\'s full output ({contract.dimension}); dimension reduction is not integrated')
+            if dimensions is not None:
+                policy = lease.resolved.embedding_dimensions
+                status = policy.reduction_status(dimensions, contract.dimension)
+                if status in ('unknown', 'unsupported'):
+                    if not policy.allow_unverified:
+                        raise ValueError(f'dimensions {dimensions} is {status} for this model; '
+                                         'use the full output or explicitly configure '
+                                         'embedding.allow_unverified_dimensions')
+                    logger.warning('Unverified embedding dimension reduction for %s: %d -> %d '
+                                   '(support: %s); retrieval quality may be degraded',
+                                   request.model, contract.dimension, dimensions, status)
             prepared = await _prepare_inputs(lease, inputs, contract,
                                              truncate=api == 'ollama' and not legacy and request.truncate)
             tokens = 0
@@ -200,6 +221,8 @@ async def serve_embeddings(manager, request, *, api, legacy=False):
                 if tokens > 300_000:
                     phase = 'prepare'
                     raise ValueError('Embedding request exceeds the 300000-token batch limit')
+                if dimensions is not None and dimensions < contract.dimension:
+                    output = [_reduce_vector(vector, dimensions) for vector in output]
                 vectors.extend(output)
             if legacy:
                 return {'embedding': vectors[0]}
