@@ -85,6 +85,22 @@ def test_openai_model_list_excludes_helpers(listing_repo):
     assert all('model_definition' not in row for row in data['data'])
 
 
+def test_openai_model_detail_matches_list_and_hides_helpers(listing_repo):
+    repo = listing_repo
+    # A repository-qualified name must be accepted as a single model ID.
+    create_definition(repo.manager, 'local/nested', reference('llm', repo.refs['llm']), {})
+    models = repo.client.get('/v1/models').json()['data']
+    assert 'local/nested' in {row['id'] for row in models}
+    for model in models:
+        response = repo.client.get('/v1/models/' + model['id'])
+        assert response.status_code == 200 and response.json() == model
+    for name in ('missing', 'mmproj', 'draft', 'other/org/not-found'):
+        response = repo.client.get('/v1/models/' + name)
+        assert response.status_code == 404
+        assert response.json()['error']['type'] == 'not_found_error'
+    assert repo.manager.native_snapshot() == []
+
+
 @pytest.mark.parametrize('kind', ['other', '', 'MAIN'])
 def test_invalid_filter_is_rejected_before_repository_scan(listing_repo, monkeypatch, kind):
     def no_scan():

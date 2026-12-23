@@ -25,6 +25,7 @@ Ollama, OpenAI or the native server. The default listener is
 | HEAD, POST | `/api/blobs/{digest}` | Immutable SHA-256-checked GGUF upload staging |
 | POST | `/api/create` | TLlama TOML definition creation and uploaded-file import |
 | GET | `/v1/models` | Registered models in OpenAI list shape |
+| GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from tllama.schemas.openai import ChatCompletionRequest
 from tllama.backend import model_manager
 from tllama.native_routes import serve_native
@@ -11,21 +11,24 @@ from tllama.native_audio import speech_response, transcription_response
 router = APIRouter(prefix="/v1", tags=["OpenAI API"])
 
 
+def _model_object(model):
+    return {"id": model["id"], "object": "model", "created": model["mtime"],
+            "owned_by": "local-ai"}
+
+
 @router.get("/models")
 async def list_models_openai():
     local_models = await model_manager.list_local_models()
+    return {"object": "list", "data": [_model_object(model) for model in local_models]}
 
-    return {
-        "object": "list",
-        "data": [
-            {
-                "id": m["id"],
-                "object": "model",
-                "created": m["mtime"],
-                "owned_by": "local-ai"
-            } for m in local_models
-        ]
-    }
+
+@router.get("/models/{model:path}")
+async def retrieve_model_openai(model: str):
+    # Use the same inventory and visibility rules as the public list.
+    for item in await model_manager.list_local_models():
+        if item["id"] == model:
+            return _model_object(item)
+    raise HTTPException(404, f"Model '{model}' not found")
 
 
 @router.post("/chat/completions")
