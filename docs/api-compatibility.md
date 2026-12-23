@@ -30,7 +30,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools, JSON or typed SSE |
 | POST | `/v1/messages` | Stateless Anthropic text, inline images, local thinking and custom tools, JSON or SSE |
 | POST | `/v1/messages/count_tokens` | Count the prepared native chat input without generating output |
-| POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
+| POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images/audio, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` or plain text |
 | POST | `/v1/audio/speech` | Text synthesis to a complete WAV or raw PCM16 response |
@@ -190,6 +190,33 @@ the actual sample rate (and channel count for interleaved multichannel
 audio) in the `audio/pcm` Content-Type parameters. No resampling or conversion is
 performed by TLlama, and partial frames or invalid format metadata are
 rejected. Both formats retain the 16 MiB response limit.
+
+## Audio input in Chat Completions
+
+Supply a user message with the standard `input_audio` content part:
+
+```bash
+base64 -w0 recording.wav | jq -Rs --arg model MODEL '
+  {model:$model,messages:[{role:"user",content:[
+    {type:"input_audio",input_audio:{data:.,format:"wav"}},
+    {type:"text",text:"What is being said and in what tone?"}
+  ]}]}' | curl -sS http://127.0.0.1:54800/v1/chat/completions \
+    -H 'Content-Type: application/json' --data-binary @-
+```
+
+This is direct audio comprehension by the chat model, not an ASR call followed
+by text chat. The loaded worker must advertise audio input, and vision
+separately for mixed image/audio messages. Use local inline base64 mono PCM16
+WAV at 8–48 kHz; WAV base64 data URLs are also accepted. All audio in the
+complete request, including replayed history, is limited to 6 MiB decoded WAV
+and 60 seconds in total. Remote URLs, local paths, other containers, and audio
+output in chat are not supported. Use `/v1/audio/speech` for synthesis.
+
+The native input-token endpoint checks the effective slot context including
+media; a request that does not fit is rejected rather than trimming audio.
+If native media token counting is unavailable, the request fails with 501
+instead of estimating tokens from a rendered text prompt. Text, reasoning,
+tools and streaming continue to use the usual chat response contract.
 
 ## Generation and chat
 

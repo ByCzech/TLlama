@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from tllama.helpers.vision import content_carries_images
+from tllama.audio_input import content_carries_audio
 from tllama.worker import WorkerProtocolError
 
 
@@ -40,8 +41,9 @@ async def prepare_chat_context(prepared, lease, *, truncate=None, disabled_polic
     messages = body["messages"]
     # A rendered text prompt cannot account for the actual media embeddings.
     # Use the native count throughout this operation, including after dropping
-    # an old turn that contains the last image.
-    multimodal = any(content_carries_images(message["content"]) for message in messages)
+    # an old turn that contains the last media part.
+    multimodal = any(content_carries_images(message["content"]) or content_carries_audio(message["content"])
+                     for message in messages)
     while True:
         if multimodal:
             count = await worker.count_chat_tokens(body)

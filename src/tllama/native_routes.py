@@ -1,4 +1,4 @@
-"""Shared ownership and preparation for public native text/image endpoints."""
+"""Shared ownership and preparation for public native text and inline media endpoints."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from tllama.helpers.prompt_render import render_generate_text
 from tllama.helpers.reasoning_split import detect_reasoning_format, completion_reasoning_format
 from tllama.helpers.thinking import normalize_think, openai_effort_values, uses_inkling_mini_template
 from tllama.helpers.vision import content_carries_images, request_carries_images, NO_MULTIMODAL_SUPPORT
+from tllama.audio_input import content_carries_audio
 from tllama.native_api import (NativeAPI, ReplyContext, ollama_response, openai_response,
                               ollama_stream, openai_stream, openai_text_response, openai_text_stream, public_error)
 from tllama.native_config import _plain
@@ -252,10 +253,14 @@ async def _serve_native(manager, request, *, api, kind, reply=None, chat_builder
             context = replace(context, completion_id="cmpl-" + context.completion_id.removeprefix("chatcmpl-"))
         metadata = lease_metadata(lease)
         phase = "prepare"
-        if normalized and any(content_carries_images(message['content']) for message in normalized):
+        has_images = any(content_carries_images(message['content']) for message in normalized or ())
+        has_audio = any(content_carries_audio(message['content']) for message in normalized or ())
+        if has_images or has_audio:
             modalities = (lease.worker.props or {}).get('modalities')
-            if not isinstance(modalities, dict) or modalities.get('vision') is not True:
+            if has_images and (not isinstance(modalities, dict) or modalities.get('vision') is not True):
                 raise ValueError(NO_MULTIMODAL_SUPPORT)
+            if has_audio and (not isinstance(modalities, dict) or modalities.get('audio') is not True):
+                raise ValueError("This model does not support audio input")
         if kind == "completion" and api == "openai":
             options = openai_sampling_options(request)
             if request.suffix is not None:
@@ -279,6 +284,11 @@ async def _serve_native(manager, request, *, api, kind, reply=None, chat_builder
         elif input_truncate is not None:
             prepared = await prepare_chat_context(prepared, lease, truncate=input_truncate,
                                                   disabled_policy="truncation=disabled")
+        elif has_audio:
+            # Chat Completions has no input truncation policy. Do not silently
+            # discard audio or rely on text-only rendering/tokenization.
+            prepared = await prepare_chat_context(prepared, lease, truncate=False,
+                                                  disabled_policy="audio input is not truncated")
         phase = "inference"
         if count_tokens:
             return {"input_tokens": await lease.worker.count_chat_tokens(prepared.body())}

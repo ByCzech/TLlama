@@ -814,7 +814,8 @@ async def handle(reader, writer):
                 "total_slots": int(arg("--parallel", "1")) + (MODE == "wrong-slots"),
                 "model_path": arg("--model"),
                 "default_generation_settings": {"n_ctx": 0 if MODE == "bad-context" else int(os.environ.get('STUB_PUBLIC_CTX',2048))},
-                "modalities": {"vision": "--mmproj" in sys.argv and MODE != 'no-vision'},
+                "modalities": {"vision": "--mmproj" in sys.argv and MODE != 'no-vision',
+                               "audio": "--mmproj" in sys.argv and os.environ.get('STUB_AUDIO') == '1'},
                 "media_marker": "<stub-media>",
                 "bos_token": "<bos>", "eos_token": "<eos>",
                 "chat_template": (Path(arg("--chat-template-file")).read_text() if "--chat-template-file" in sys.argv
@@ -881,7 +882,7 @@ async def handle(reader, writer):
                 for message in body['messages']:
                     content = message['content']
                     count += len(content) if isinstance(content, str) else sum(
-                        2100 if part['type'] == 'image_url' else len(part['text']) for part in content)
+                        2100 if part['type'] in ('image_url', 'input_audio') else len(part['text']) for part in content)
                 await json_response(writer, {'object': 'response.input_tokens', 'input_tokens': count})
             else:
                 await json_response(writer, {'object': 'response.input_tokens',

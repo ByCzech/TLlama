@@ -1,7 +1,10 @@
 """Bounded multipart and WAV validation for public audio requests."""
 
+import base64
+import binascii
 import re
 import struct
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
@@ -54,6 +57,59 @@ def pcm16_wav(data):
     if offset != len(data) or frames is None:
         raise ValueError('WAV lacks complete audio data')
     return rate, frames
+
+
+_WAV_DATA_HEADERS = {'data:audio/wav;base64', 'data:audio/x-wav;base64',
+                     'data:audio/wave;base64', 'data:audio/vnd.wave;base64'}
+
+
+def content_carries_audio(content):
+    return isinstance(content, list) and any(
+        isinstance(part, dict) and part.get('type') == 'input_audio' for part in content)
+
+
+@dataclass
+class ChatAudioBudget:
+    """Bound decoded audio across the complete caller-owned history."""
+
+    size: int = 0
+    seconds: float = 0.0
+
+    def normalize(self, part):
+        if set(part) != {'type', 'input_audio'}:
+            raise ValueError('input_audio supports only its audio object')
+        audio = part['input_audio']
+        if not isinstance(audio, dict) or set(audio) != {'data', 'format'} or audio['format'] != 'wav':
+            raise ValueError('input_audio requires base64 data and format=wav')
+        data = audio['data']
+        if not isinstance(data, str):
+            raise ValueError('input_audio.data must be inline base64 WAV')
+        if data.startswith('data:'):
+            header, _, data = data.partition(',')
+            if header.lower() not in _WAV_DATA_HEADERS:
+                raise ValueError('input_audio requires a base64 WAV data URL')
+        remaining = MAX_ASR_BYTES - self.size
+        # Reject oversized attachments before allocating their decoded bytes.
+        if len(data) > 4 * ((remaining + 2) // 3):
+            raise ValueError('Chat audio exceeds the cumulative 6 MiB decoded WAV limit')
+        try:
+            wav = base64.b64decode(data, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError('input_audio.data must be inline base64 WAV; remote URLs and paths are unsupported') from None
+        if len(wav) > remaining:
+            raise ValueError('Chat audio exceeds the cumulative 6 MiB decoded WAV limit')
+        rate, frames = pcm16_wav(wav)
+        if not 8000 <= rate <= 48000:
+            raise ValueError('Chat audio WAV sample rate must be between 8 and 48 kHz')
+        seconds = self.seconds + frames / rate
+        if seconds > MAX_ASR_SECONDS + 1e-9:  # Allow floating-point roundoff at the exact limit.
+            raise ValueError('Chat audio exceeds the cumulative 60-second limit')
+        self.size += len(wav)
+        self.seconds = seconds
+        # Canonicalize the validated bytes; the native URL/file fetch branches
+        # must never receive caller-controlled locations.
+        url = 'data:audio/wav;base64,' + base64.b64encode(wav).decode('ascii')
+        return {'type': 'input_audio', 'input_audio': {'data': url, 'format': 'wav'}}
 
 
 class _AudioMultipart(MultiPartParser):

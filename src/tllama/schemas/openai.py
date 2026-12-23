@@ -59,6 +59,15 @@ class ChatCompletionRequest(GenerationRequest):
     frequency_penalty: StrictFloat | None = None
     presence_penalty: StrictFloat | None = None
     stream_options: StreamOptions | None = None
+    modalities: list[StrictStr] | None = None
+    audio: dict | None = None
+
+    @model_validator(mode='after')
+    def supported_output_modalities(self):
+        if self.modalities not in (None, ['text']) or self.audio is not None:
+            raise ValueError('Chat Completions supports text output only; use /v1/audio/speech for synthesis')
+        return self
+
     # Ollama-compatible extension, applied to residency rather than sampling.
     keep_alive: StrictStr | StrictInt | float | None = None
 
