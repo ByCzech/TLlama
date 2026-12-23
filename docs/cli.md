@@ -654,6 +654,8 @@ does not register a model; create will publish complete groups into data and
 a definition only after its validation succeeds. Completed staging entries
 are retained for reuse if a subsequent create fails; garbage collection is
 an explicit offline operation described below. This binary API does not accept multipart/form-data.
+For an Ollama Python SDK upload returning HTTP 415, see the
+[client-side Content-Type workaround](model-management-compatibility.md#upload-gguf-blobs-with-the-ollama-python-sdk).
 
 After successful create, redundant staging links and their caches are removed
 once the same bytes are verified in a complete published data group. This also

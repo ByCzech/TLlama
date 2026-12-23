@@ -57,6 +57,49 @@ and upload. This is not a new server-identification probe: no additional
 requests, registry conversion or retry is introduced. A successful response
 from an arbitrary server is not proof that it implemented TLlama semantics.
 
+## Upload GGUF blobs with the Ollama Python SDK
+
+`POST /api/blobs/sha256:HEX` accepts raw GGUF bytes, not a JSON document.
+TLlama requires `Content-Type: application/octet-stream` and independently
+verifies the file header and SHA-256 digest. `HEAD /api/blobs/sha256:HEX`
+can check whether the digest is already available without uploading it.
+
+The affected [Ollama Python SDK implementation](https://github.com/ollama/ollama-python/blob/main/ollama/_client.py)
+sets a default `Content-Type: application/json` for its HTTPX client.
+Its `create_blob()` method sends raw file bytes without replacing that
+header. The media type therefore does not describe the body (see
+[HTTP Semantics, RFC 9110 §8.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3)).
+TLlama correctly returns HTTP 415 (Unsupported Media Type). The native
+TLlama client already sends the correct media type; the server does not
+make exceptions for an incorrectly labelled upload.
+
+Until the SDK corrects its header, fix it on the client side using HTTPX's
+[request event hook](https://www.python-httpx.org/advanced/event-hooks/).
+The Ollama SDK forwards additional client constructor arguments to HTTPX,
+so no change to either library or daemon is needed:
+
+```python
+import httpx
+import ollama
+
+def fix_blob_content_type(request: httpx.Request) -> None:
+    if request.method == "POST" and request.url.path.startswith("/api/blobs/"):
+        request.headers["Content-Type"] = "application/octet-stream"
+
+client = ollama.Client(
+    host="http://localhost:54800",
+    event_hooks={"request": [fix_blob_content_type]},
+)
+
+digest = client.create_blob("model.gguf")
+```
+
+With `ollama.AsyncClient`, define the same hook using `async def` and await
+`client.create_blob(...)`. The hook affects only blob uploads; other
+requests keep their normal media types. This workaround only corrects
+the transport header. Uploading a blob does not register a model and does
+not translate an Ollama structured create request into a TLlama definition.
+
 ## Pull a Hugging Face GGUF
 
 ```sh
