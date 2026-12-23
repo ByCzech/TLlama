@@ -28,6 +28,7 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
 | POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools, JSON or typed SSE |
+| POST | `/v1/messages` | Stateless Anthropic text, inline images and local thinking |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
@@ -62,6 +63,24 @@ limit), or `response.failed`; there is no Chat Completions `[DONE]` sentinel.
 Incomplete and failed output must not be replayed as completed tool calls.
 Disconnects cancel the native request and release its slot. No response
 storage or replay from a server-side ID is implied.
+
+The Anthropic-compatible `/v1/messages` accepts caller-owned user/assistant
+messages, string or text blocks, base64 images in user content, a top-level
+system prompt, `max_tokens`, temperature, top_p, top_k, stop_sequences,
+`thinking` (disabled, adaptive, enabled with a budget) and
+`output_config.effort`. Thinking and effort are model-dependent and use the
+same controls as other TLlama APIs. Explicit enabled budgets are forwarded
+to the native reasoning budget (a local cap). The returned thinking is raw
+local text with an empty signature; only unsigned local thinking can be
+replayed. Claude signatures, redacted reasoning, assistant prefill,
+documents, URL/file images, cache-control contracts and hosted services are
+not implemented.
+
+Usage separates known native cached input tokens from other input tokens;
+unknown counts are null, not fabricated. Native chat does not distinguish an
+EOS from a matching stop sequence in its finish_reason; both are reported
+as end_turn with stop_sequence=null. HTTP errors on the Messages routes
+use Anthropic's type=error envelope rather than the OpenAI envelope.
 
 `/v1/completions` accepts one string prompt, without chat rendering or
 reasoning extraction. A non-null `suffix` uses the same validated FIM recipe

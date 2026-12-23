@@ -16,7 +16,7 @@ from starlette.requests import ClientDisconnect
 from tllama.main import app
 from tllama.native_routes import serve_native
 from tllama.schemas.ollama import OllamaChatRequest, OllamaGenerateRequest
-from tllama.routers import ollama, openai
+from tllama.routers import ollama, openai, anthropic
 
 from test_native_manager import native_manager, records, wait_until
 from test_native_memory_api import payload as memory_payload
@@ -29,6 +29,7 @@ async def public(native_manager, monkeypatch):
                                            '[system]\nprompt="SYSTEM"\n[sampling]\ntemperature=0.4')
     monkeypatch.setattr(ollama, 'model_manager', manager)
     monkeypatch.setattr(openai, 'model_manager', manager)
+    monkeypatch.setattr(anthropic, 'model_manager', manager)
     await manager.start()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://public') as client:
         yield manager, client, name, toml

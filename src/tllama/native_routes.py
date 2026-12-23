@@ -193,15 +193,15 @@ async def _completion_request(request, lease, metadata) -> NativeRequest:
     return replace(prepared, payload=body)
 
 
-async def serve_native(manager, request, *, api, kind="chat", http_request=None, reply=None):
+async def serve_native(manager, request, *, api, kind="chat", http_request=None, reply=None, chat_builder=None):
     if http_request is None:
-        return await _serve_native(manager, request, api=api, kind=kind, reply=reply)
+        return await _serve_native(manager, request, api=api, kind=kind, reply=reply, chat_builder=chat_builder)
 
     response = None
 
     async def prepare():
         nonlocal response
-        response = await _serve_native(manager, request, api=api, kind=kind, reply=reply)
+        response = await _serve_native(manager, request, api=api, kind=kind, reply=reply, chat_builder=chat_builder)
         return response
 
     try:
@@ -214,7 +214,7 @@ async def serve_native(manager, request, *, api, kind="chat", http_request=None,
         raise
 
 
-async def _serve_native(manager, request, *, api, kind, reply=None):
+async def _serve_native(manager, request, *, api, kind, reply=None, chat_builder=None):
     stack, transferred = AsyncExitStack(), False
     phase = "prepare"
     try:
@@ -265,7 +265,7 @@ async def _serve_native(manager, request, *, api, kind, reply=None):
         elif kind == "completion":
             prepared = await _completion_request(request, lease, metadata)
         else:
-            builder = prepare_ollama_chat if api == "ollama" else prepare_openai_chat
+            builder = chat_builder or (prepare_ollama_chat if api == "ollama" else prepare_openai_chat)
             prepared = builder(request, resolved=lease.resolved, metadata_info=metadata, normalized_messages=normalized)
         if api == "ollama":
             prepared = await prepare_ollama_context(prepared, lease)

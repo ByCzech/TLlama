@@ -66,10 +66,15 @@ def _undeclared_body_refusal(path: str):
     network failure.
     """
     from tllama.errors import (
+        anthropic_error_response,
+        is_anthropic_api_path,
         is_openai_api_path,
         ollama_error_response,
         openai_error_response,
     )
+
+    if is_anthropic_api_path(path):
+        return anthropic_error_response(UNDECLARED_BODY_STATUS, UNDECLARED_BODY_MESSAGE)
 
     if is_openai_api_path(path):
         return openai_error_response(UNDECLARED_BODY_STATUS, UNDECLARED_BODY_MESSAGE)
