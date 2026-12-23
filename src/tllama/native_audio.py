@@ -35,10 +35,10 @@ async def speech_response(request, manager):
         try:
             async with manager.acquire_native_model(model, operation='tts') as lease:
                 phase = 'inference'
-                wav = await lease.worker.speech(payload)
+                audio, media_type = await lease.worker.speech(payload)
         except Exception as exc:
             error = public_error(exc, api='openai', phase=phase)
             raise HTTPException(error.status, error.message) from exc
-        return Response(wav, media_type='audio/wav')
+        return Response(audio, media_type=media_type)
 
     return await inference_until_disconnect(request, synthesize)

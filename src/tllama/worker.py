@@ -75,6 +75,33 @@ class WorkerRequestError(WorkerError):
         super().__init__(f"Native request failed (HTTP {http_status}): {str(message)[:8192]}")
 
 
+def _speech_pcm_format(content_type):
+    """Validate the native raw signed PCM16 contract and retain its rate."""
+    media, *pairs = content_type.split(';')
+    if media.strip().lower() != 'audio/pcm':
+        raise WorkerProtocolError('Native speech response is not a PCM file')
+    params = {}
+    for pair in pairs:
+        key, sep, value = pair.partition('=')
+        key = key.strip().lower()
+        value = value.strip()
+        if not sep or key in params or key not in ('rate', 'channels', 'encoding', 'bits'):
+            raise WorkerProtocolError('Native speech returned invalid PCM format metadata')
+        params[key] = value
+    rate = params.get('rate', '')
+    channels = params.get('channels', '1')  # Mono is implicit in the native contract.
+    if (not re.fullmatch(r'[1-9][0-9]{0,9}', rate) or int(rate) > 2**31 - 1
+            or not re.fullmatch(r'[1-9][0-9]{0,9}', channels) or int(channels) > 2**31 - 1
+            or params.get('encoding', '').lower() != 'signed-int' or params.get('bits') != '16'):
+        raise WorkerProtocolError('Native speech returned invalid PCM16 format metadata')
+    # Preserve the sample rate and explicitly supplied channel count without
+    # resampling or changing the native sample data.
+    media_type = f'audio/pcm;rate={rate}'
+    if 'channels' in params:
+        media_type += f';channels={channels}'
+    return media_type + ';encoding=signed-int;bits=16', 2 * int(channels)
+
+
 class NativeWorker:
     """Own a native worker and queue requests beyond its slot capacity."""
 
@@ -603,7 +630,7 @@ class NativeWorker:
             raise WorkerProtocolError('Native transcription lacks a text result')
         return text
 
-    async def speech(self, payload: Mapping[str, Any]) -> bytes:
+    async def speech(self, payload: Mapping[str, Any]) -> tuple[bytes, str]:
         self._require_mode(embedding=False)
         async with self._response('/v1/models', method='GET') as response:
             models = (await self._json_body(response)).get('data')
@@ -617,21 +644,30 @@ class NativeWorker:
         if not isinstance(outputs, list) or 'audio' not in outputs:
             raise WorkerRequestError(400, 'This model does not support audio output')
 
-        wav = bytearray()
+        audio = bytearray()
         body = {**payload, 'model': self.spec.alias}
+        pcm = body.get('response_format') == 'pcm'
         async with self._response('/v1/audio/speech', body) as response:
-            media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
-            if media_type not in ('audio/wav', 'audio/x-wav'):
-                raise WorkerProtocolError('Native speech response is not a WAV file')
+            content_type = response.headers.get('content-type', '')
+            if pcm:
+                media_type, frame_size = _speech_pcm_format(content_type)
+            else:
+                media_type = 'audio/wav'
+                if content_type.split(';', 1)[0].strip().lower() not in ('audio/wav', 'audio/x-wav'):
+                    raise WorkerProtocolError('Native speech response is not a WAV file')
             async for chunk in response.aiter_bytes():
-                if len(wav) + len(chunk) > _MAX_RESPONSE:
-                    raise WorkerProtocolError('Native speech response exceeded the WAV size limit')
-                wav.extend(chunk)
-        try:
-            pcm16_wav(wav)
-        except ValueError as exc:
-            raise WorkerProtocolError(f'Native speech returned an invalid WAV: {exc}') from exc
-        return bytes(wav)
+                if len(audio) + len(chunk) > _MAX_RESPONSE:
+                    raise WorkerProtocolError('Native speech response exceeded the audio size limit')
+                audio.extend(chunk)
+        if pcm:
+            if not audio or len(audio) % frame_size:
+                raise WorkerProtocolError('Native speech returned incomplete PCM16 audio frames')
+        else:
+            try:
+                pcm16_wav(audio)
+            except ValueError as exc:
+                raise WorkerProtocolError(f'Native speech returned an invalid WAV: {exc}') from exc
+        return bytes(audio), media_type
 
     async def chat(self, payload: Mapping[str, Any]) -> dict:
         self._require_mode(embedding=False)

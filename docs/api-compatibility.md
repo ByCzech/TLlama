@@ -33,7 +33,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` or plain text |
-| POST | `/v1/audio/speech` | Text synthesis to a complete `audio/wav` response |
+| POST | `/v1/audio/speech` | Text synthesis to a complete WAV or raw PCM16 response |
 | POST | `/v1/systemone` | Text Decision; outside OpenAI, also exposed by current Ollama |
 
 `/v1/responses` accepts a string or a complete caller-owned history in
@@ -179,11 +179,17 @@ curl --fail-with-body -sS http://127.0.0.1:54800/v1/audio/speech \
 ```
 
 Use a model and matching projector that advertise audio output. Voices are
-model-specific. Omit `voice` to use the native default for that model.
+model-specific; supply a name or `{"id":"female"}`. Omit `voice` to use the
+native default. Optional `lang` is a TLlama extension forwarded to the model's
+native TTS language selector; supported languages remain model-specific.
 The request supports up to 4096 characters in `input` and a 32 KiB JSON
-body. It accepts `response_format=wav`, `speed=1` and `stream=false`.
-The complete mono PCM16 WAV is validated before sending it, with the
-model's original sample rate and a 16 MiB response limit.
+body. It accepts `response_format=wav` (default) or `pcm`, `speed=1` and
+`stream=false`. The complete mono PCM16 WAV is validated before sending it.
+For `pcm`, TLlama returns native signed little-endian 16-bit samples with
+the actual sample rate (and channel count for interleaved multichannel
+audio) in the `audio/pcm` Content-Type parameters. No resampling or conversion is
+performed by TLlama, and partial frames or invalid format metadata are
+rejected. Both formats retain the 16 MiB response limit.
 
 ## Generation and chat
 

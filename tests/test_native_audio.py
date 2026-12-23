@@ -235,6 +235,73 @@ async def test_speech_preserves_complete_native_wav(audio_worker):
     assert launches == [('public', 'tts'), None]
 
 
+@pytest.mark.parametrize('media_type,voice,lang', [
+    ('audio/pcm;rate=16000;encoding=signed-int;bits=16', None, None),
+    ('audio/pcm;rate=24000;encoding=signed-int;bits=16', {'id': 'female'}, 'en'),
+    ('audio/pcm;rate=48000;channels=2;encoding=signed-int;bits=16', 'male', 'cs'),
+])
+async def test_speech_pcm_preserves_native_bytes_and_actual_format(audio_worker, media_type, voice, lang):
+    worker, launches = audio_worker
+    pcm = b'\x00\x01\xff\x7f' * 16
+    expected = {'model': 'private', 'input': 'Hello!', 'response_format': 'pcm', 'stream': False}
+    request_body = {'model': 'public', 'input': 'Hello!', 'response_format': 'pcm'}
+    if voice is not None:
+        request_body['voice'] = voice
+        expected['voice'] = voice['id'] if isinstance(voice, dict) else voice
+    if lang is not None:
+        request_body['lang'] = expected['lang'] = lang
+
+    async def native(request):
+        if request.url.path == '/v1/models':
+            return native_model('audio')
+        assert request.url.path == '/v1/audio/speech'
+        assert json.loads(await request.aread()) == expected
+        return httpx.Response(200, headers={'content-type': media_type}, content=pcm)
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    result = await speak(json=request_body)
+    assert result.status_code == 200 and result.headers['content-type'] == media_type
+    assert result.content == pcm
+    assert launches == [('public', 'tts'), None] and not worker._slot.locked()
+
+
+@pytest.mark.parametrize('extra', [
+    {'voice': {}}, {'voice': {'id': 'female', 'unknown': True}}, {'voice': {'id': 42}},
+    {'voice': {'id': '  '}}, {'voice': {'id': 'x' * 129}},
+    {'lang': ' '}, {'lang': 'en\0'}, {'lang': 1},
+])
+async def test_speech_rejects_bad_voice_object_and_lang_before_load(audio_worker, extra):
+    _, launches = audio_worker
+    result = await speak(json={'model': 'public', 'input': 'Hello!', **extra})
+    assert result.status_code == 400
+    assert not launches
+
+
+@pytest.mark.parametrize('media_type,pcm', [
+    ('audio/wav', b'\0\0'),
+    ('audio/pcm;rate=24000;encoding=float;bits=32', b'\0\0\0\0'),
+    ('audio/pcm;encoding=signed-int;bits=16', b'\0\0'),
+    ('audio/pcm;rate=0;encoding=signed-int;bits=16', b'\0\0'),
+    ('audio/pcm;rate=24000;rate=48000;encoding=signed-int;bits=16', b'\0\0'),
+    ('audio/pcm;rate=24000;channels=0;encoding=signed-int;bits=16', b'\0\0'),
+    ('audio/pcm;rate=24000;channels=2;encoding=signed-int;bits=16', b'\0\0'),
+    ('audio/pcm;rate=24000;encoding=signed-int;bits=16', b'\0'),
+    ('audio/pcm;rate=24000;encoding=signed-int;bits=16', b''),
+])
+async def test_speech_pcm_rejects_invalid_format_and_frames(audio_worker, media_type, pcm):
+    worker, launches = audio_worker
+
+    def native(request):
+        if request.url.path == '/v1/models':
+            return native_model('audio')
+        return httpx.Response(200, headers={'content-type': media_type}, content=pcm)
+
+    worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
+    result = await speak(json={'model': 'public', 'input': 'Hello!', 'response_format': 'pcm'})
+    assert result.status_code == 500, result.text
+    assert launches == [('public', 'tts'), None] and not worker._slot.locked()
+
+
 @pytest.mark.parametrize('extra', [
     {'input': '   '}, {'input': 'a' * 4097}, {'response_format': 'mp3'},
     {'speed': 2}, {'speed': True}, {'stream': True}, {'voice': ' '}, {'instructions': 'sing'},
@@ -271,15 +338,17 @@ async def test_speech_checks_native_capabilities_and_output(audio_worker, monkey
     assert not worker._slot.locked()
 
 
-async def test_speech_disconnect_during_native_response(audio_worker):
+@pytest.mark.parametrize('format', ['wav', 'pcm'])
+async def test_speech_disconnect_during_native_response(audio_worker, format):
     worker, launches = audio_worker
     started = asyncio.Event()
-    wav = wav_bytes()
+    audio = wav_bytes() if format == 'wav' else b'\0\x01' * 160
+    media_type = 'audio/wav' if format == 'wav' else 'audio/pcm;rate=16000;encoding=signed-int;bits=16'
     runs = 0
 
-    class BlockingWav(httpx.AsyncByteStream):
+    class BlockingAudio(httpx.AsyncByteStream):
         async def __aiter__(self):
-            yield wav[:16]
+            yield audio[:16]
             started.set()
             await asyncio.Future()
 
@@ -289,11 +358,11 @@ async def test_speech_disconnect_during_native_response(audio_worker):
             return native_model('audio')
         runs += 1
         if runs == 1:
-            return httpx.Response(200, headers={'content-type': 'audio/wav'}, stream=BlockingWav())
-        return httpx.Response(200, headers={'content-type': 'audio/wav'}, content=wav)
+            return httpx.Response(200, headers={'content-type': media_type}, stream=BlockingAudio())
+        return httpx.Response(200, headers={'content-type': media_type}, content=audio)
 
     worker._client = httpx.AsyncClient(transport=httpx.MockTransport(native), base_url='http://native')
-    request = httpx.Request('POST', 'http://test/v1/audio/speech', json={'model': 'public', 'input': 'Hello!'})
+    request = httpx.Request('POST', 'http://test/v1/audio/speech', json={'model': 'public', 'input': 'Hello!', 'response_format': format})
     messages = asyncio.Queue()
     await messages.put({'type': 'http.request', 'body': request.read()})
     scope = {'type': 'http', 'method': 'POST', 'path': '/v1/audio/speech',
@@ -304,4 +373,4 @@ async def test_speech_disconnect_during_native_response(audio_worker):
     with pytest.raises(ClientDisconnect):
         await asyncio.wait_for(response, 2)
     assert launches[-1] is None and not worker._slot.locked()
-    assert (await speak(json={'model': 'public', 'input': 'Hello again!'})).content == wav
+    assert (await speak(json={'model': 'public', 'input': 'Hello again!', 'response_format': format})).content == audio

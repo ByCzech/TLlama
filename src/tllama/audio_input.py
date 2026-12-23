@@ -2,7 +2,7 @@
 
 import re
 import struct
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, ValidationError
@@ -130,13 +130,23 @@ async def read_transcription(request):
         await form.close()
 
 
+VoiceName = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class SpeechVoice(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
+
+    id: VoiceName
+
+
 class SpeechRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra='forbid')
 
     model: str = Field(min_length=1, max_length=4096)
     input: str = Field(min_length=1, max_length=4096)
-    voice: str | None = Field(default=None, min_length=1, max_length=128)
-    response_format: Literal['wav'] = 'wav'
+    voice: VoiceName | SpeechVoice | None = None
+    lang: str | None = Field(default=None, min_length=1, max_length=128)
+    response_format: Literal['wav', 'pcm'] = 'wav'
     speed: StrictFloat = Field(default=1.0, ge=1.0, le=1.0)
     stream: StrictBool = False
 
@@ -158,10 +168,15 @@ async def read_speech(request):
     if not model or '\0' in model or not fields.input.strip() or '\0' in fields.input:
         raise HTTPException(400, 'Speech synthesis requires a model name and non-empty input')
     if fields.stream:
-        raise HTTPException(400, 'Speech synthesis supports only a complete WAV response')
-    payload = {'input': fields.input, 'response_format': 'wav', 'stream': False}
+        raise HTTPException(400, 'Speech synthesis supports only a complete WAV or PCM response')
+    payload = {'input': fields.input, 'response_format': fields.response_format, 'stream': False}
     if fields.voice is not None:
-        if not fields.voice.strip() or '\0' in fields.voice:
+        voice = fields.voice.id if isinstance(fields.voice, SpeechVoice) else fields.voice
+        if not voice.strip() or '\0' in voice:
             raise HTTPException(400, 'Speech voice must be a non-empty name')
-        payload['voice'] = fields.voice
+        payload['voice'] = voice
+    if fields.lang is not None:
+        if not fields.lang.strip() or '\0' in fields.lang:
+            raise HTTPException(400, 'Speech lang must be a non-empty language')
+        payload['lang'] = fields.lang
     return model, payload
