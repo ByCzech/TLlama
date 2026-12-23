@@ -177,3 +177,122 @@ async def test_messages_invalid_tools_rejected_before_load(public, extra):
     response = await client.post('/v1/messages', json=request_body(name, **extra))
     assert response.status_code == 400, response.text
     assert not manager.test.ledger
+
+
+def sse(response):
+    assert response.status_code == 200 and response.headers['content-type'].startswith('text/event-stream')
+    events = []
+    for frame in response.text.strip().split('\n\n'):
+        header, data = frame.split('\n', 1)
+        value = json.loads(data.removeprefix('data: '))
+        assert header == 'event: ' + value['type']
+        events.append(value)
+    return events
+
+
+def reconstruct(events):
+    assert events[0]['type'] == 'message_start' and events[-1]['type'] == 'message_stop'
+    assert events[-2]['type'] == 'message_delta'
+    content = []
+    active = None
+    for event in events[1:-2]:
+        kind = event['type']
+        if kind == 'content_block_start':
+            assert active is None and event['index'] == len(content)
+            active = event['index']
+            content.append(event['content_block'].copy())
+            if content[-1]['type'] == 'tool_use':
+                content[-1]['input'] = ''
+        elif kind == 'content_block_delta':
+            assert event['index'] == active
+            delta = event['delta']
+            if delta['type'] == 'input_json_delta':
+                content[active]['input'] += delta['partial_json']
+            else:
+                field = delta['type'].removesuffix('_delta')
+                content[active][field] += delta[field]
+        elif kind == 'content_block_stop':
+            assert event['index'] == active
+            if content[active]['type'] == 'tool_use':
+                content[active]['input'] = json.loads(content[active]['input'])
+            active = None
+        else:
+            pytest.fail(f'Unexpected event: {event}')
+    assert active is None
+    return content
+
+
+async def test_messages_stream_replays_text_and_late_reasoning(public):
+    manager, client, name, _ = public
+    body = request_body(name, stream=True)
+    events = sse(await client.post('/v1/messages', json=body))
+    content = reconstruct(events)
+    assert events[0]['message']['content'] == []
+    assert events[0]['message']['usage']['input_tokens'] is None
+    assert events[-2]['usage']['input_tokens'] == 6 and events[-2]['usage']['cache_read_input_tokens'] == 19
+    assert events[-2]['usage']['output_tokens'] == 10 and events[-2]['delta']['stop_reason'] == 'end_turn'
+    assert ''.join(block['text'] for block in content if block['type'] == 'text') == 'Ahoj světe'
+    assert ''.join(block['thinking'] for block in content if block['type'] == 'thinking') == 'myšlenka'
+    body['messages'] += [{'role': 'assistant', 'content': content}, {'role': 'user', 'content': 'next'}]
+    body['stream'] = False
+    response = await client.post('/v1/messages', json=body)
+    assert response.status_code == 200, response.text
+    assert calls(manager)[1]['messages'][-2]['reasoning_content'] == 'myšlenka'
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('mode', ['normal', 'growing-name', 'malformed-json', 'no-done', 'truncated'])
+async def test_messages_stream_tool_validation(public, monkeypatch, mode):
+    from test_native_public_tools import KEYS
+
+    manager, client, name, _ = public
+    monkeypatch.setenv('STUB_TOOLS', mode)
+    events = sse(await client.post('/v1/messages', json=tool_body(name, stream=True)))
+    if mode in ('normal', 'growing-name'):
+        content = reconstruct(events)
+        assert events[-2]['delta']['stop_reason'] == 'tool_use'
+        assert [block['input'] for block in content if block['type'] == 'tool_use'] == [{'key': key} for key in KEYS]
+    else:
+        assert events[-1]['type'] == 'error' and events[-1]['error']['message']
+        assert not any(event['type'] in ('message_delta', 'message_stop') for event in events)
+        assert not any(event.get('content_block', {}).get('type') == 'tool_use' for event in events)
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+async def test_messages_stream_max_tokens_and_partial_tool_calls():
+    from contextlib import asynccontextmanager
+    from tllama.native_api import NativeResult, ReplyContext
+    from tllama.native_anthropic import MessagesReply
+    from tllama.schemas.anthropic import MessagesRequest
+
+    class Native:
+        @asynccontextmanager
+        async def stream(self):
+            async def events():
+                yield NativeResult(content='partial')
+                yield NativeResult(tool_calls=({'id': 'call_1', 'function': {'name': 'fn', 'arguments': '{'}},),
+                                   finish_reason='length', terminal=True)
+            yield events()
+
+    reply = MessagesReply(MessagesRequest(**request_body('test', stream=True)))
+    events = [json.loads(frame.split('\n')[1].removeprefix('data: '))
+              async for frame in reply.stream(Native(), ReplyContext('test'))]
+    assert reconstruct(events) == [{'type': 'text', 'text': 'partial'}]
+    assert events[-2]['delta']['stop_reason'] == 'max_tokens'
+
+
+async def test_messages_stream_cancel_releases_native_lease(public):
+    import asyncio
+    from test_native_public_api import stream_mode
+    from test_native_manager import wait_until
+
+    manager, client, name, _ = public
+    stream_mode(manager, 'hold')
+    task = asyncio.create_task(client.post('/v1/messages', json=request_body(name, stream=True)))
+    await wait_until(lambda: manager.test.roots and (manager.test.roots[0] / 'started').exists())
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await wait_until(lambda: (manager.test.roots[0] / 'cancelled').exists())
+    assert manager.native_snapshot()[0]['leases'] == 0
+    assert manager.test.ledger[0].process.returncode is None

@@ -44,8 +44,6 @@ class MessagesRequest(MessagesInput):
 
     @model_validator(mode='after')
     def supported_controls(self):
-        if self.stream:
-            raise ValueError('Messages streaming is not integrated yet')
         if self.stop_sequences is not None and any(not item for item in self.stop_sequences):
             raise ValueError('stop_sequences must be nonempty strings')
         if self.thinking and self.thinking.budget_tokens is not None and self.thinking.budget_tokens >= self.max_tokens:

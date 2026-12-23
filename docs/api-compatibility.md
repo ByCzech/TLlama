@@ -28,7 +28,7 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
 | POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools, JSON or typed SSE |
-| POST | `/v1/messages` | Stateless Anthropic text, inline images, local thinking and custom tools |
+| POST | `/v1/messages` | Stateless Anthropic text, inline images, local thinking and custom tools, JSON or SSE |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
@@ -90,6 +90,15 @@ and precede other user content. String and text-block results are supported;
 is_error=true adds an explicit error prefix to the tool result text because
 native chat has no separate error bit. Incomplete native tool arguments at
 the output token limit are not exposed as executable calls.
+
+Messages SSE uses named message_start, content_block_start/delta/stop,
+message_delta and message_stop events. Thinking and text can arrive in
+successive blocks, each closed before starting the next. Tool use is emitted
+only after native validation of the terminal call data. Initial input/cache
+counts are null until native usage is available; final message_delta carries
+the real counts. No signed thinking is generated. A native failure emits an
+error event rather than message_stop; a disconnect cancels the native
+request and releases the worker lease.
 
 `/v1/completions` accepts one string prompt, without chat rendering or
 reasoning extraction. A non-null `suffix` uses the same validated FIM recipe

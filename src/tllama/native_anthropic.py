@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 import json
 
+from tllama.errors import anthropic_error_body
+from tllama.native_api import public_error
 from tllama.native_requests import openai_sampling_options, prepare_chat
 from tllama.native_tool_input import tool_options
 from tllama.native_tools import argument_object
@@ -258,3 +260,76 @@ class MessagesReply:
             content.extend(_tool_block(call) for call in result.tool_calls)
         return self.envelope(context, content=content, stop_reason=_stop_reason(result),
                              usage=_usage(result.stats))
+
+    async def stream(self, native, context):
+        """Sequential Anthropic content blocks with a validated native terminal."""
+        index = -1
+        active = None
+        terminal = None
+
+        def frame(kind, **fields):
+            return f'event: {kind}\ndata: ' + json.dumps({'type': kind, **fields}, ensure_ascii=False) + '\n\n'
+
+        def close_block():
+            nonlocal active
+            if active is not None:
+                yield frame('content_block_stop', index=index)
+                active = None
+
+        def open_block(kind, content):
+            nonlocal active, index
+            yield from close_block()
+            index += 1
+            active = kind
+            yield frame('content_block_start', index=index, content_block=content)
+
+        def text_delta(kind, text):
+            if active != kind:
+                initial = {'type': 'thinking', 'thinking': '', 'signature': ''} if kind == 'thinking' else {
+                    'type': 'text', 'text': ''}
+                yield from open_block(kind, initial)
+            yield frame('content_block_delta', index=index, delta={'type': kind + '_delta', kind: text})
+
+        # Actual input/cache token metrics arrive from the native terminal.
+        # Do not perform a duplicate tokenization or report a fabricated count.
+        initial_usage = {'input_tokens': None, 'output_tokens': 0, 'cache_read_input_tokens': None,
+                         'cache_creation_input_tokens': None}
+        yield frame('message_start', message=self.envelope(context, content=[], usage=initial_usage))
+        try:
+            async with native.stream() as events:
+                async for event in events:
+                    if event.reasoning:
+                        for value in text_delta('thinking', event.reasoning):
+                            yield value
+                    if event.content:
+                        for value in text_delta('text', event.content):
+                            yield value
+                    if event.terminal:
+                        terminal = event
+            if terminal is None:
+                raise WorkerProtocolError('Native Messages stream ended without a validated terminal')
+            # Validate usage and all completed arguments before exposing a
+            # tool_use block or a successful terminal event.
+            usage = _usage(terminal.stats)
+            tools = [_tool_block(call) for call in terminal.tool_calls] if terminal.finish_reason == 'tool_calls' else []
+            stop_reason = _stop_reason(terminal)
+            if index < 0 and not tools:
+                for value in open_block('text', {'type': 'text', 'text': ''}):
+                    yield value
+            for value in close_block():
+                yield value
+            for tool in tools:
+                for value in open_block('tool_use', {**tool, 'input': {}}):
+                    yield value
+                yield frame('content_block_delta', index=index,
+                            delta={'type': 'input_json_delta', 'partial_json': json.dumps(
+                                tool['input'], ensure_ascii=False, allow_nan=False)})
+                for value in close_block():
+                    yield value
+            yield frame('message_delta', delta={'stop_reason': stop_reason, 'stop_sequence': None}, usage=usage)
+            yield frame('message_stop')
+        except Exception as exc:
+            # Cancellation propagates; the shared streaming response closes
+            # the native connection and releases the worker lease.
+            error = public_error(exc, api='openai')
+            yield frame('error', error=anthropic_error_body(error.status, error.message)['error'])
