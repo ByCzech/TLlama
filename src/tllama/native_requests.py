@@ -209,13 +209,14 @@ def openai_sampling_options(request):
     }.items() if value is not None}
 
 
-def prepare_openai_chat(request, *, resolved: ResolvedWorkerConfig, metadata_info=None, normalized_messages=None):
+def prepare_openai_chat(request, *, resolved: ResolvedWorkerConfig, metadata_info=None, normalized_messages=None,
+                        think_override=None):
     # Do not silently send names which the pinned native parser ignores.
     if request.functions is not None or request.function_call is not None:
         raise UnsupportedNativeInput("Deprecated functions/function_call needs an explicit native mapping; use tools/tool_choice")
     opts = openai_sampling_options(request)
     thinking_metadata = _chat_metadata(metadata_info, resolved, request.tools)
-    effort = select_openai_think(request, thinking_metadata)
+    effort = select_openai_think(request, thinking_metadata, think_override=think_override)
     return prepare_chat(request.messages, opts, resolved=resolved, metadata_info=metadata_info,
                         think=effort, response_format=request.response_format, tools=request.tools,
                         tool_choice=request.tool_choice, parallel_tool_calls=request.parallel_tool_calls,

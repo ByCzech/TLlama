@@ -38,7 +38,7 @@ Ollama, OpenAI or the native server. The default listener is
 
 `/v1/responses` accepts a string or a complete caller-owned history in
 `input`, optional `instructions`, inline images with default detail,
-`temperature`, `top_p`, `max_output_tokens`, `reasoning.effort` and
+`temperature`, `top_p`, `max_output_tokens`, `reasoning.effort`, `think` and
 `text.format` (text, json_object or json_schema). Its output contains typed
 message and local reasoning items; replay completed output items in the next
 request. Use `store=false` (also the TLlama default). No response retrieval,
@@ -54,6 +54,15 @@ the admitted worker's effective per-slot context, including native media
 token counts for images. If the remaining input cannot leave room for
 generation, the request fails with HTTP 400. This does not enable context
 shifting during generation; TLlama does not persist the shortened history.
+
+The Ollama-compatible Responses extension `think` accepts a boolean,
+a string (such as `"low"` or `"high"`), or null. An explicit nonempty
+value, including false, takes precedence over `reasoning.effort`; a
+conflict is logged. Omission, null and empty strings fall back to
+`reasoning.effort`, or to the model's existing default if neither
+is set. All values use TLlama's existing model-specific thinking
+resolution; not all models support every effort or disabling thinking.
+See [Thinking controls](thinking-controls.md).
 
 Function tools use the flat Responses declaration (`type=function`, `name`,
 `parameters`, optional `description` and `strict`). The caller runs each

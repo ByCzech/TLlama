@@ -1,7 +1,10 @@
+from functools import partial
+
 from fastapi import APIRouter, HTTPException, Request, Response
 from tllama.schemas.openai import ChatCompletionRequest, CompletionRequest
 from tllama.backend import model_manager
 from tllama.native_routes import serve_native
+from tllama.native_requests import prepare_openai_chat
 from tllama.schemas.responses import ResponsesRequest
 from tllama.native_responses import ResponsesReply, chat_request
 from tllama.schemas.embeddings import OpenAIEmbeddingRequest
@@ -45,7 +48,8 @@ async def responses(request: ResponsesRequest, http_request: Request):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return await serve_native(model_manager, chat, api="openai", http_request=http_request,
-                              reply=ResponsesReply(request), input_truncate=request.truncation == "auto")
+                              reply=ResponsesReply(request), input_truncate=request.truncation == "auto",
+                              chat_builder=partial(prepare_openai_chat, think_override=request.think))
 
 
 @router.post("/chat/completions")

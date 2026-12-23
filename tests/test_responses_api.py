@@ -344,3 +344,43 @@ async def test_responses_truncation_counts_media(vision, monkeypatch, policy):
         assert response.status_code == 400 and 'truncation=disabled' in response.text
         assert len(counted) == 1 and not calls(manager)
     assert manager.native_snapshot()[0]['leases'] == 0
+
+@pytest.mark.parametrize('think,effort,expected,enabled,conflict', [
+    (False, 'high', 'none', False, True),
+    (True, 'none', None, True, True),
+    ('low', 'high', 'low', True, True),
+    (' FALSE ', 'none', 'none', False, False),
+    ('high', None, 'high', True, False),
+    (None, 'low', 'low', True, False),
+    ('  ', 'low', 'low', True, False),
+])
+async def test_responses_think_precedence(public, caplog, think, effort, expected, enabled, conflict):
+    manager, client, name, _ = public
+    payload = {'model': name, 'input': 'hello', 'think': think, 'stream': think is False}
+    if effort is not None:
+        payload['reasoning'] = {'effort': effort}
+    response = await client.post('/v1/responses', json=payload)
+    assert response.status_code == 200, response.text
+    [sent] = calls(manager)
+    assert sent['chat_template_kwargs']['enable_thinking'] is enabled
+    assert sent.get('reasoning_effort') == expected
+    assert 'think' not in sent
+    assert ('Different think=' in caplog.text) is conflict
+
+
+@pytest.mark.parametrize('extra', [{}, {'think': None}, {'think': ''}])
+async def test_responses_unspecified_think_preserves_defaults(public, extra):
+    manager, client, name, _ = public
+    response = await client.post('/v1/responses', json={'model': name, 'input': 'hello', **extra})
+    assert response.status_code == 200, response.text
+    [sent] = calls(manager)
+    assert 'chat_template_kwargs' not in sent and 'reasoning_effort' not in sent
+
+
+@pytest.mark.parametrize('think', [0, 1, [], {}, 0.5])
+async def test_responses_invalid_think_rejected_before_load(public, think):
+    manager, client, name, _ = public
+    response = await client.post('/v1/responses', json={
+        'model': name, 'input': 'hello', 'think': think, 'reasoning': {'effort': 'low'}})
+    assert response.status_code == 400, response.text
+    assert not manager.test.ledger

@@ -40,6 +40,7 @@ class ResponsesRequest(BaseModel):
     max_output_tokens: StrictInt | None = Field(default=None, ge=1)
     text: ResponseText | None = None
     reasoning: ResponseReasoning | None = None
+    think: StrictBool | StrictStr | None = None
     metadata: dict[StrictStr, StrictStr] | None = None
     store: StrictBool = False
     background: StrictBool = False
