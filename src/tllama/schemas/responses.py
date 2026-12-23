@@ -62,6 +62,4 @@ class ResponsesRequest(BaseModel):
             raise ValueError('Responses include extensions (including encrypted reasoning) are not integrated')
         if self.stream:
             raise ValueError('Responses streaming is not integrated yet')
-        if self.tools or self.tool_choice not in (None, 'none', 'auto') or self.parallel_tool_calls is not None:
-            raise ValueError('Responses function tools are not integrated yet')
         return self

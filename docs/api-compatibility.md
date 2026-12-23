@@ -27,7 +27,7 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/v1/models` | Registered models in OpenAI list shape |
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |
-| POST | `/v1/responses` | Stateless text, inline images, reasoning and structured output |
+| POST | `/v1/responses` | Stateless text, inline images, reasoning, structured output and caller-executed function tools |
 | POST | `/v1/chat/completions` | Chat, reasoning, modern tools and inline images, full or streamed |
 | POST | `/v1/embeddings` | Pooled vectors, exact local token input, float/base64 and supported media extension |
 | POST | `/v1/audio/transcriptions` | WAV file transcription to JSON `text` |
@@ -43,6 +43,14 @@ request. Use `store=false` (also the TLlama default). No response retrieval,
 server-side conversation, hosted tools, encrypted reasoning, automatic
 truncation or background execution is provided. Usage is reported when
 available; unavailable cached/reasoning token breakdowns are null.
+
+Function tools use the flat Responses declaration (`type=function`, `name`,
+`parameters`, optional `description` and `strict`). The caller runs each
+returned `function_call` and includes its matching `function_call_output`
+with the same `call_id` alongside the original output items in the next
+request. The output is a string or a list of input_text parts. Tool choice
+supports auto, none, required and a named function, with parallel tool calls
+subject to the model/runtime. TLlama does not execute tools itself.
 
 `/v1/completions` accepts one string prompt, without chat rendering or
 reasoning extraction. A non-null `suffix` uses the same validated FIM recipe

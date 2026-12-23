@@ -5,6 +5,7 @@ import time
 from uuid import uuid4
 
 from tllama.schemas.openai import ChatCompletionRequest
+from tllama.native_tool_input import tool_options
 from tllama.worker import WorkerProtocolError
 
 
@@ -76,6 +77,32 @@ def _reasoning(item):
     return ''.join(texts)
 
 
+def _function_call(item):
+    _check_keys(item, {'type', 'id', 'call_id', 'name', 'arguments', 'status'}, 'function_call')
+    if item.get('status') not in (None, 'completed'):
+        raise ValueError('Only completed function calls can be replayed')
+    return {'type': 'function', 'id': _string(item.get('call_id'), 'function_call.call_id', nonempty=True),
+            'function': {'name': _string(item.get('name'), 'function_call.name', nonempty=True),
+                         'arguments': _string(item.get('arguments'), 'function_call.arguments')}}
+
+
+def _function_output(item):
+    _check_keys(item, {'type', 'id', 'call_id', 'output', 'status'}, 'function_call_output')
+    if item.get('status') not in (None, 'completed'):
+        raise ValueError('Only completed function results can be replayed')
+    output = item.get('output')
+    if isinstance(output, list):
+        texts = []
+        for part in output:
+            if not isinstance(part, dict) or part.get('type') != 'input_text':
+                raise ValueError('Only text function outputs are supported')
+            _check_keys(part, {'type', 'text'}, 'function output text')
+            texts.append(_string(part.get('text'), 'function output text'))
+        output = ''.join(texts)
+    return {'role': 'tool', 'tool_call_id': _string(item.get('call_id'), 'function_call_output.call_id', nonempty=True),
+            'content': _string(output, 'function_call_output.output')}
+
+
 def _messages(request):
     if isinstance(request.input, str):
         items = [{'role': 'user', 'content': request.input}]
@@ -87,25 +114,60 @@ def _messages(request):
     if request.instructions is not None:
         messages.append({'role': 'system', 'content': request.instructions})
     pending_reasoning = None
+    assistant = None
     for item in items:
         kind = item.get('type', 'message')
         if kind == 'reasoning':
             if pending_reasoning is not None:
-                raise ValueError('Reasoning history must precede its assistant message')
+                raise ValueError('Reasoning history must precede its assistant message or calls')
             pending_reasoning = _reasoning(item)
+            assistant = None
             continue
-        if kind != 'message':
+        if kind == 'function_call':
+            if assistant is None:
+                assistant = {'role': 'assistant', 'content': ''}
+                if pending_reasoning is not None:
+                    assistant['reasoning'] = pending_reasoning
+                    pending_reasoning = None
+                messages.append(assistant)
+            assistant.setdefault('tool_calls', []).append(_function_call(item))
+            continue
+        if kind == 'message':
+            message = _message(item)
+        elif kind == 'function_call_output':
+            message = _function_output(item)
+        else:
             raise ValueError(f'Unsupported Responses input item: {kind!r}')
-        message = _message(item)
         if pending_reasoning is not None:
             if message['role'] != 'assistant':
-                raise ValueError('Reasoning history must precede its assistant message')
+                raise ValueError('Reasoning history must precede its assistant message or calls')
             message['reasoning'] = pending_reasoning
             pending_reasoning = None
         messages.append(message)
+        assistant = message if message['role'] == 'assistant' else None
     if pending_reasoning is not None:
-        raise ValueError('Reasoning history must precede its assistant message')
+        raise ValueError('Reasoning history must precede its assistant message or calls')
     return messages
+
+
+def _tools(request):
+    tools = None if request.tools is None else []
+    for tool in request.tools or []:
+        if tool.get('type') != 'function':
+            raise ValueError('Only caller-executed function tools are supported')
+        _check_keys(tool, {'type', 'name', 'description', 'parameters', 'strict'}, 'function tool')
+        tools.append({'type': 'function', 'function': {key: value for key, value in tool.items()
+                                                        if key != 'type' and value is not None}})
+    choice = request.tool_choice
+    if isinstance(choice, dict):
+        _check_keys(choice, {'type', 'name'}, 'tool_choice')
+        if choice.get('type') != 'function':
+            raise ValueError('Only named function tool_choice is supported')
+        choice = {'type': 'function', 'function': {'name': choice.get('name')}}
+    # Use the shared validator before model admission, but retain the public
+    # choice and complete definitions for the standard chat preparation path.
+    tool_options(tools, choice, request.parallel_tool_calls)
+    return tools, choice
 
 
 def _format(request):
@@ -131,11 +193,13 @@ def _format(request):
 
 
 def chat_request(request):
+    tools, choice = _tools(request)
     return ChatCompletionRequest(
         model=request.model, messages=_messages(request), stream=request.stream,
         temperature=request.temperature, top_p=request.top_p, max_tokens=request.max_output_tokens,
         reasoning=request.reasoning.model_dump(exclude_none=True) if request.reasoning else None,
-        response_format=_format(request),
+        response_format=_format(request), tools=tools, tool_choice=choice,
+        parallel_tool_calls=request.parallel_tool_calls,
     )
 
 
@@ -155,6 +219,17 @@ def _message_item(text, status):
 def _reasoning_item(text, status):
     return {'id': _id('rs'), 'type': 'reasoning', 'status': status, 'summary': [],
             'content': [{'type': 'reasoning_text', 'text': text}]}
+
+
+def _call_item(call, status):
+    function = call.get('function', {})
+    call_id, name = call.get('id'), function.get('name')
+    if not call_id or not name:
+        if status == 'incomplete':
+            return None
+        raise WorkerProtocolError('Native returned a function call without identity or name')
+    return {'type': 'function_call', 'id': _id('fc'), 'status': status,
+            'call_id': call_id, 'name': name, 'arguments': function.get('arguments', '')}
 
 
 def _usage(stats):
@@ -190,11 +265,14 @@ class ResponsesReply:
                 'metadata': request.metadata or {}}
 
     def result(self, result, context):
-        if result.tool_calls or result.finish_reason == 'tool_calls':
-            raise WorkerProtocolError('Native returned tool calls without Responses tools')
         status = 'incomplete' if result.finish_reason == 'length' else 'completed'
         output = []
         if result.reasoning:
             output.append(_reasoning_item(result.reasoning, status))
-        output.append(_message_item(result.content, status))
+        if result.content or not result.tool_calls:
+            output.append(_message_item(result.content, status))
+        for call in result.tool_calls:
+            item = _call_item(call, status)
+            if item is not None:
+                output.append(item)
         return self.envelope(context, status=status, output=output, usage=_usage(result.stats))
