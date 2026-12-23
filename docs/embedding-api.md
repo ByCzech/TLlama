@@ -193,6 +193,21 @@ dimensions, while `false` declares no reduction. Neither field is
 required; their absence means unknown, not an explicit denial. Do not
 declare support unless the model's training/output contract establishes it.
 
+New Hugging Face pulls of GGUF models with declared semantic pooling
+inspect `config.json` in the same remote directory if available. TLlama
+uses an immutable repository revision and requires it to contain the
+downloaded SHA-256 digests for every shard. Only explicit, valid
+`is_matryoshka` / `matryoshka_dimensions` declarations are copied into
+the model TOML. No capability is inferred from filenames, model-family
+names or an upstream model mentioned in a README. A missing, inaccessible
+or malformed config leaves support unknown. No unverified-reduction policy
+is written by import. Local GGUF without a known declaration likewise
+remains unknown; use the model TOML to record verified support explicitly.
+A repeat pull reuses the saved declaration for unchanged weights; when
+replacing weights, an unchanged automatically imported declaration is
+refreshed or removed, while user-edited declarations and the policy
+override remain intact.
+
 OpenAI `encoding_format` supports float (default) and base64. Base64 contains
 the same values as little-endian float32 bytes. Native is always queried for
 float vectors so shape, finiteness, normalization and accounting are validated

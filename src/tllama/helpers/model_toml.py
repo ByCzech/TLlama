@@ -508,6 +508,7 @@ def render_model_toml(
     *,
     metadata: Optional[Dict[str, Any]] = None,
     mmproj_path: Optional[str] = None,
+    embedding_declaration: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Render a new virtual-model .toml naming an existing repo file.
 
@@ -575,6 +576,12 @@ def render_model_toml(
         for key in ("temperature", "top_k", "top_p"):
             if key in recommended:
                 lines.append(_commented(f"{key} = {_render_number(recommended[key])}"))
+
+    declaration = dimension_declaration(embedding_declaration or {})
+    if declaration:
+        lines += ["", "# Explicit embedding capability from the matching HF config.json.", "[embedding]"]
+        for key, value in declaration.items():
+            lines.append(f"{key} = {str(value).lower() if isinstance(value, bool) else value}")
 
     text = "\n".join(lines) + "\n"
 

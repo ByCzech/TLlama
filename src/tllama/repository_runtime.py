@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ from functools import wraps
 from hashlib import sha256
 
 from tllama.config import ConfigError
+from tllama.embedding_contract import dimension_declaration, embedding_contract
 from tllama.helpers.gguf_import import shard_names
 from tllama.helpers.gguf_metadata import read_gguf_metadata
 from tllama.helpers.metadata_cache import load_metadata_cache, save_metadata_cache
@@ -22,6 +24,8 @@ from tllama.repository_info import validate_group_files
 
 
 MARKER = '.tllama/repository.json'
+logger = logging.getLogger(__name__)
+_MAX_EMBEDDING_CONFIG_BYTES = 256 * 1024
 
 
 def read_format(store):
@@ -155,7 +159,85 @@ def read_origin(manager, repo_id, filename):
         return {}
 
 
-def register_pull(manager, repo_id, filename, base, paths, metadata, digests, source_files):
+def _hf_embedding_declaration(repo_id, files, group, directory, token, revision):
+    """Optional same-directory config, pinned to the exact published weights.
+
+    Do not guess from a model name, remote README or an unrelated base-model
+    repository. Absence, lookup failure and ambiguous data leave support unknown.
+    """
+    try:
+        contract = embedding_contract(group.metadata[0])
+    except ValueError:
+        # Only known pooled semantic embedding models need the extra lookup.
+        return {}
+    try:
+        from huggingface_hub import HfApi, hf_hub_download
+        api = HfApi()
+        commit = api.model_info(repo_id, revision=revision, token=token).sha
+        if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40}', commit):
+            return {}
+        config_name = (Path(files[0]).parent / 'config.json').as_posix()
+        entries = {entry.path: entry for entry in api.get_paths_info(
+            repo_id, [*files, config_name], revision=commit, token=token)}
+        # A floating HF ref can change between download and lookup. Never
+        # attach a declaration from a revision whose shards differ.
+        if any(getattr(getattr(entries.get(name), 'lfs', None), 'sha256', None) != digest
+               for name, digest in zip(files, group.digests)):
+            return {}
+        config = entries.get(config_name)
+        size = getattr(config, 'size', None)
+        if type(size) is not int or not 0 < size <= _MAX_EMBEDDING_CONFIG_BYTES or config_name in files:
+            return {}
+        path = Path(hf_hub_download(repo_id=repo_id, filename=config_name, revision=commit,
+                                   token=token, local_dir=directory, tqdm_class=None))
+        if (path.resolve() != (directory / config_name).resolve()
+                or not path.resolve().is_relative_to(directory.resolve())
+                or path.stat().st_size != size):
+            return {}
+        with path.open('rb') as handle:
+            raw = handle.read(_MAX_EMBEDDING_CONFIG_BYTES + 1)
+        if len(raw) != size:
+            return {}
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            return {}
+        return dimension_declaration(value, full=contract.dimension)
+    except Exception as exc:
+        # Optional HF metadata must not turn a successfully downloaded GGUF
+        # into a failed pull. In particular no positive capability is inferred
+        # from a missing, invalid or inaccessible sidecar.
+        logger.debug('HF embedding declaration unavailable for %s: %s', repo_id, type(exc).__name__)
+        return {}
+
+
+def _origin_embedding_declaration(index):
+    try:
+        value = index.get('embedding_declaration', {})
+        return dimension_declaration(value) if isinstance(value, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _refresh_imported_embedding(spec, previous, current):
+    # Treat a user-edited declaration as one unit. Do not retain a stale
+    # automatic declaration on new weights, or overwrite a manual opinion.
+    existing = {key: value for key, value in spec.embedding.items()
+                if key != 'allow_unverified_dimensions'}
+    if existing != previous or existing == current:
+        return
+    if 'embedding' not in spec.document:
+        spec.document['embedding'] = {}
+    table = spec.document['embedding']
+    for key in previous:
+        table.pop(key, None)
+    for key, value in current.items():
+        table[key] = value
+    if not table:
+        del spec.document['embedding']
+
+
+def register_pull(manager, repo_id, filename, base, paths, metadata, digests, source_files,
+                  *, embedding_declaration=None):
     """Called with the repository lock, after whole-group publication."""
     manager.repository.record_names(paths, [Path(remote).name for remote in source_files])
     relative = paths[0].relative_to(manager.repository.root).as_posix()
@@ -183,7 +265,8 @@ def register_pull(manager, repo_id, filename, base, paths, metadata, digests, so
         target = destination(manager, candidate)
         if not target.exists():
             text = (f'[{role}]\nmodel = {json.dumps(relative)}\n' if model_type != 'main'
-                    else render_model_toml(relative, metadata=metadata))
+                    else render_model_toml(relative, metadata=metadata,
+                                           embedding_declaration=embedding_declaration))
             write_model_toml(target, text)
             name = candidate
             break
@@ -202,6 +285,9 @@ def register_pull(manager, repo_id, filename, base, paths, metadata, digests, so
             from tllama.repository_cleanup import remember_definition
             warnings = remember_definition(manager.repository, target)
             spec.document[role]['model'] = relative
+            if role == 'llm':
+                _refresh_imported_embedding(spec, _origin_embedding_declaration(index),
+                                            embedding_declaration or {})
             write_model_toml(target, spec.document.as_string(), overwrite=True)
             name = candidate
             break
@@ -210,7 +296,8 @@ def register_pull(manager, repo_id, filename, base, paths, metadata, digests, so
     manager._invalidate_metadata_cache_entry(name)
     write_json(manager.repository, origin_path(repo_id, filename),
                {'repo_id': repo_id, 'filename': filename, 'model': name, 'path': relative,
-                'digests': list(digests), 'files': source_files})
+                'digests': list(digests), 'files': source_files,
+                **({'embedding_declaration': embedding_declaration} if embedding_declaration else {})})
     from tllama.repository_cleanup import collect_pending
     collect_pending(manager.repository, warnings=warnings)
     return {'path': str(paths[0]), 'model': name}
@@ -278,7 +365,8 @@ def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=No
                         progress.set_total(size)
                         progress.add(size)
                     return register_pull(manager, repo_id, filename, base, group.sources, group.metadata,
-                                         group.digests, index['files'])
+                                         group.digests, index['files'],
+                                         embedding_declaration=_origin_embedding_declaration(index))
     remote_parent = Path(filename).parent
 
     def remote_members(names):
@@ -337,7 +425,9 @@ def pull_sync(manager, repo_id, filename, token=None, revision=None, progress=No
         # Validation uses conventional shard names. Record the literal remote
         # basenames when publishing the weights and their provenance.
         group = replace(group, names=tuple(Path(remote).name for remote in files))
+        declaration = _hf_embedding_declaration(repo_id, files, group, directory, token, revision)
         with manager.repository.lock():
             pin.update(groups=[group.relative_paths[0].parts[1]])
             paths = manager.repository.publish(group, link_owned=True)
-            return register_pull(manager, repo_id, filename, base, paths, group.metadata, group.digests, files)
+            return register_pull(manager, repo_id, filename, base, paths, group.metadata, group.digests, files,
+                                 embedding_declaration=declaration)
