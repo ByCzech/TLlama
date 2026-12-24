@@ -188,12 +188,19 @@ async def show_model_info(request: ShowRequest):
         definition['mtime_ns'] / 1_000_000_000, timezone.utc).isoformat()}
         if definition is not None else {})
 
+    license_values = [(metadata_info.get('metadata_raw') or {}).get('general.license'),
+                      (metadata_info.get('projector_info') or {}).get('general.license')]
+    if not helper and artifact_files.get('draft'):
+        license_values.append(await model_manager.show_draft_license(artifact_files))
+    licenses = list(dict.fromkeys(value for value in license_values
+                                 if isinstance(value, str) and value.strip()))
+
     return {
         "modelfile": modelfile,
         "system": metadata_info.get("default_system_prompt") or "",
-        # This is the identifier actually recorded in GGUF, not fetched or
-        # synthesized license text. An absent identifier stays empty.
-        "license": (metadata_info.get("metadata_raw") or {}).get("general.license") or "",
+        # GGUF license identifiers, not fetched or synthesized license text.
+        "license": '\n'.join(licenses),
+        **({'licenses': licenses} if licenses else {}),
         **modified,
         "parameters": '' if helper else format_ollama_parameters(metadata_info),
         "template": template,

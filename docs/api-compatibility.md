@@ -157,7 +157,10 @@ artifact across all its shards in order. Each tensor has `name`, `type`,
 and `shape` in GGUF dimension order. A standalone helper reports its own
 tensors; an attached projector has a separate `projector_info` object.
 Verbose data is not persisted in the metadata cache; an unreadable tensor
-inventory is omitted rather than returned partially. Nonfinite numeric
+inventory is omitted rather than returned partially. The optional `licenses`
+array lists distinct nonempty GGUF `general.license` identifiers from
+registered components, in main/projector/draft order; the legacy `license`
+string joins them with newlines. TLlama does not fetch or invent license text. Nonfinite numeric
 values are represented by null, and nested arrays that gguf-py cannot
 represent faithfully are omitted. No model is loaded for this inspection.
 

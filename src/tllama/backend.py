@@ -896,6 +896,18 @@ class ModelManager:
             return result
         return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
 
+    async def show_draft_license(self, artifact_files):
+        """Use the already registered draft header, not a network license lookup."""
+        def inspect():
+            path = resolve_repo_relative_path(artifact_files['draft'][0], self.models_dir,
+                                              repository=self.repository)
+            try:
+                return (self._read_metadata_for_path(path).get('metadata_raw') or {}).get('general.license')
+            except Exception as exc:
+                logger.warning('Draft GGUF license inspection failed: %s', exc)
+                return None
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
+
     async def verbose_show_metadata(self, artifact_files, primary_role):
         """Read optional show-only data off the event loop, without a worker."""
         def inspect():
