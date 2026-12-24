@@ -174,6 +174,17 @@ OLLAMA_HOST=127.0.0.1:54800 ollama list
 
 The first listing after adding large models may be slower. Later listings should be fast.
 
+Concurrent cache misses in the same daemon share one header lookup/scan for
+each repository-relative GGUF path, size and nanosecond timestamp. This also
+covers model definitions sharing weights, model details and native worker
+admission. Different files can be read independently. A failed scan can be
+retried; an edited file is checked against its new fingerprint. This does not
+change the cache schema or require a cache reset.
+
+A cold request still has to wait for the missing header data. The coordination
+is per daemon, not across multiple daemons sharing a repository, and does not
+deduplicate verbose show inspections or full-file content hashing.
+
 ### During model details
 
 When `ollama show` or `/api/show` is called for a model without a valid cache, TLlama creates the cache.
