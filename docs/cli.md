@@ -184,8 +184,9 @@ shows the known offload and marks VRAM as unknown. Unified memory is marked
 `UMA`. Linux DRM telemetry can estimate GTT spill for a single discrete
 accelerator when the AMD requested and resident counters agree on the amount
 and requested VRAM is within 1% of the inference allocation. `~` marks the
-estimate. Detailed output preserves the raw per-device residence, including
-any GTT intentionally allocated by the worker. See [native-memory.md](native-memory.md)
+estimate. For a qualified AMD zero-spill observation, intentional GTT
+allocations do not prevent a local placement label; they remain visible in
+the detailed raw per-device residency. See [native-memory.md](native-memory.md)
 for compatibility sizing and native inventory.
 
 ## Cold metadata and waiting
