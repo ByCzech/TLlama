@@ -191,8 +191,11 @@ are covered by qualified native device-local allocations (CUDA, HIP or
 SYCL/Level Zero on discrete GPUs), placement can also be determined without
 DRM counters. `ps --detailed` identifies this allocation-based source;
 it is not a measurement of physical residency. The 1% tolerance is only
-used for the process-counter method, and conflicting DRM observations still
-prevent a local label. See [native-memory.md](native-memory.md)
+used for the process-counter method. Intentional AMD GTT allocations do not
+block the native allocation-based label even if the worker has opened multiple
+DRM adapters, provided the counters on each relevant client show no VRAM
+deficit or GTT excess. Conflicting or incomplete observations still prevent a
+local label. See [native-memory.md](native-memory.md)
 for compatibility sizing and native inventory.
 
 ## Cold metadata and waiting

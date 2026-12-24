@@ -203,3 +203,109 @@ def test_observed_amd_spill_takes_precedence_over_direct_allocations(direct):
     assert data['models'][0]['memory']['residency']['inference'] == {
         'status': 'estimated', 'gtt_spill_bytes': spill}
     assert '~75%/25% GPU/GTT' in processes_text(data)
+
+
+@pytest.fixture
+def rocm_observation(direct):
+    # Reproduce the reported Qwen4 ROCm inventory sizes and both DRM adapters.
+    # Weight intervals are synthetic: their payload total matches the capture.
+    sizes = [17441522560, 6039797760, 2785280, 66158592, 1509952000, 2621440, 4271717888]
+    change_backend(direct, 'ROCm', 'hipMalloc', 'hip.device_integrated')
+    locality = direct['allocation_locality']
+    for i, size in enumerate(sizes):
+        direct['buffers'][i].update(size_bytes=size, buffer_type='ROCm0')
+        locality['allocations'][i]['size_bytes'] = size
+        locality['bindings'][i]['size_bytes'] = size
+    storage = direct['weight_storage']['intervals']
+    storage[0].update(offset_bytes=0, size_bytes=sizes[0]-20864)
+    # Combine the two CPU input-only buffers and the two pinned helpers;
+    # neither contributes to accelerator placement.
+    direct['buffers'][7]['size_bytes'] = storage[1]['size_bytes'] = 11869892608
+    direct['buffers'][8].update(size_bytes=306263360, buffer_type='ROCm_Host')
+    locality['allocations'][7].update(size_bytes=306263360, native_api='hipHostMalloc',
+                                      device_ids=[])
+    locality['bindings'][7]['size_bytes'] = 306263360
+
+    report = observation(vram=29530320896, gtt=29466624, driver='amdgpu',
+                         requested={'vram': 29530320896, 'gtt': 29478912})
+    primary = report['devices'][0]
+    primary['clients'][0]['id'] = '68'
+    secondary = dict(driver='amdgpu', pci='0000:0a:00.0',
+                     resident_bytes={'vram': 835584, 'gtt': 31543296, 'cpu': 0},
+                     clients=[
+                         dict(id='72', resident_bytes={'vram': 57344, 'gtt': 2105344},
+                              requested_bytes={'vram': 57344, 'gtt': 2105344}),
+                         dict(id='69', resident_bytes={'vram': 778240, 'gtt': 29437952},
+                              requested_bytes={'vram': 778240, 'gtt': 29442048}),
+                     ])
+    report['devices'].append(secondary)
+    return direct, report
+
+
+def test_rocm_multiple_drm_adapters_with_requested_gtt(rocm_observation):
+    raw, report = rocm_observation
+    data = result(raw, report)
+    memory = data['models'][0]['memory']
+    assert memory['inference']['accelerator_bytes'] == 29334534656
+    assert memory['inference']['host_extra_bytes'] == 12176155968
+    assert memory['residency']['inference'] == {
+        'status': 'local', 'gtt_spill_bytes': 0, 'source': 'native_allocation_locality'}
+    assert memory['residency']['devices'] == report['devices']
+    assert memory['physical_residency_bytes'] is None
+    assert '100% GPU' in processes_text(data)
+    # Ambiguous process-level accounting alone still cannot assign residency.
+    del raw['allocation_locality']
+    assert 'GPU offload, VRAM ?' in processes_text(result(raw, report))
+
+
+def test_rocm_requested_gtt_with_runtime_overhead(rocm_observation):
+    raw, report = rocm_observation
+    report['devices'].pop()
+    primary = report['devices'][0]
+    # More than 1% runtime overhead, still no spill.
+    primary['resident_bytes']['vram'] += 1024**3
+    client = primary['clients'][0]
+    client['resident_bytes']['vram'] += 1024**3
+    client['requested_bytes']['vram'] += 1024**3
+    data = result(raw, report)
+    assert data['models'][0]['memory']['residency']['inference']['source'] == 'native_allocation_locality'
+    assert '100% GPU' in processes_text(data)
+
+
+@pytest.mark.parametrize('defect', ['missing_gtt', 'missing_vram', 'no_clients',
+    'unexplained_gtt', 'spill_primary', 'spill_secondary', 'vram_deficit',
+    'other_host_region', 'unknown_driver', 'partial'])
+def test_multi_adapter_conflict_retains_unknown(rocm_observation, defect):
+    raw, report = rocm_observation
+    primary, secondary = report['devices']
+    client0, client1 = secondary['clients']
+    if defect == 'missing_gtt':
+        del client0['requested_bytes']['gtt']
+    elif defect == 'missing_vram':
+        del client0['requested_bytes']['vram']
+    elif defect == 'no_clients':
+        secondary['clients'] = []
+    elif defect == 'unexplained_gtt':
+        # The second client's GTT slack exceeds this excess: checking just
+        # aggregate requested/resident totals would conceal the discrepancy.
+        client0['resident_bytes']['gtt'] += 1024
+        secondary['resident_bytes']['gtt'] += 1024
+    elif defect in {'spill_primary', 'spill_secondary'}:
+        adapter = primary if defect == 'spill_primary' else secondary
+        client = adapter['clients'][0]
+        client['resident_bytes']['vram'] -= 4096
+        client['resident_bytes']['gtt'] += 4096
+        adapter['resident_bytes']['vram'] -= 4096
+        adapter['resident_bytes']['gtt'] += 4096
+    elif defect == 'vram_deficit':
+        client1['requested_bytes']['vram'] += 4096
+    elif defect == 'other_host_region':
+        client0['resident_bytes']['cpu'] = 4096
+        secondary['resident_bytes']['cpu'] = 4096
+    elif defect == 'unknown_driver':
+        secondary['driver'] = 'other'
+    elif defect == 'partial':
+        report['status'] = 'partial'
+    data = result(raw, report)
+    assert data['models'][0]['memory']['residency']['inference']['status'] == 'unknown'
+    assert 'GPU offload, VRAM ?' in processes_text(data)

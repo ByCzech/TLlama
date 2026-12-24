@@ -39,7 +39,13 @@ and unrelated host helpers need not be covered. Managed, imported, shared,
 unknown or ambiguous allocations do not qualify; Vulkan heap locality alone
 does not qualify either. Known DRM spill estimates take precedence. Partial
 or conflicting DRM observations, including unexplained host residency or
-VRAM shortfall, prevent this fallback.
+VRAM shortfall, prevent this fallback. Multiple DRM adapters and intentional
+GTT do not invalidate otherwise qualified native allocations: each AMD DRM
+client on an adapter with resident GTT must independently have no requested
+VRAM deficit or GTT excess. Missing requested counters, an unexplained
+deficit or excess on any client, and other observed nonlocal memory still
+prevent the fallback. Raw counters remain separate; this does not extend
+the process-level spill estimate to multiple adapters.
 
 For this allocation-based result, `memory.residency.inference.source` is
 `native_allocation_locality` and its status is `local` with zero inferred
