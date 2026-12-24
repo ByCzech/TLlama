@@ -1,3 +1,11 @@
+tllama (2.0.1-1) unstable; urgency=medium
+
+  * Correct AMD DRM placement reporting for intentional GTT allocations
+    with qualified zero VRAM spill.
+  * Keep native runtime recommendation and dependencies unchanged.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Thu, 24 Dec 2026 04:25:22 +0100
+
 tllama (2.0.0-1) unstable; urgency=medium
 
   * Recommend tllama-server 1.2.0~dev+b13368.3-1 or newer for local inference.
