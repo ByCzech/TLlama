@@ -5,6 +5,16 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 2.0.2
+
+- Coalesce concurrent GGUF header cache misses within a daemon. Listing,
+  model details and native worker admission now share a single lookup/scan
+  for the same file revision, including aliases sharing weights. This avoids
+  repeated reads and cache writes during lazy cache rebuilds on slow storage.
+- Preserve independent reads of different files, retry failed or changed
+  headers, and retain valid caches. No cache schema, native runtime,
+  repository format or dependency changes.
+
 ## 2.0.1
 
 - Correct `ps` placement on Linux AMD GPUs when all requested VRAM is

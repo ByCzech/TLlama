@@ -7,8 +7,8 @@ source installation and [hardware](hardware.md) for selecting a backend.
 
 ## Debian packages
 
-TLlama 2.0.1 uses Python wheel/source archives and separate Debian
-application/documentation packages (`2.0.1-1`). The maintainer's APT archive
+TLlama 2.0.2 uses Python wheel/source archives and separate Debian
+application/documentation packages (`2.0.2-1`). The maintainer's APT archive
 supplies published Debian releases. See the [changelog](../CHANGELOG.md) for
 changes and upgrade notes. Application and native runtime versions are
 independent.
