@@ -121,10 +121,10 @@ Hugging Face support is installed as a runtime dependency so pull works.
   debuild -us -uc -b
 
 For a source build, use a clean worktree of the Debian release commit and
-generate the upstream archive from its matching application tag. For 2.0.2-1:
+generate the upstream archive from its matching application tag. For 2.0.3-1:
 
-  git archive --format=tar --prefix=tllama-2.0.2/ v2.0.2 -- . ':(exclude)debian' |
-    gzip -n > ../tllama_2.0.2.orig.tar.gz
+  git archive --format=tar --prefix=tllama-2.0.3/ v2.0.3 -- . ':(exclude)debian' |
+    gzip -n > ../tllama_2.0.3.orig.tar.gz
   debuild -us -uc
 
 The package uses source format 3.0 (quilt). debian/changelog owns the Debian
