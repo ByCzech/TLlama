@@ -131,7 +131,12 @@ Version 2.0.2 prevents redundant concurrent GGUF header scans during lazy
 metadata-cache rebuilds. Existing valid cache entries are retained.
 See the [changelog](CHANGELOG.md#202).
 
-Upgrading from 1.4.1 or later to 2.0.2 needs no repository conversion or manual
+Version 2.0.3 qualifies GPU placement using native device-local allocation
+evidence for discrete CUDA, HIP and SYCL/Level Zero devices, independently of
+the process-counter tolerance. Detailed output distinguishes this evidence
+from physical residency. See the [changelog](CHANGELOG.md#203).
+
+Upgrading from 1.4.1 or later to 2.0.3 needs no repository conversion or manual
 cache reset. Header-cache schema 10 is refreshed lazily; valid content digests
 remain reusable. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)

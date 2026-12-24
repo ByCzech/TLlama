@@ -5,6 +5,17 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 2.0.3
+
+- Qualify `ps` placement from native device-local allocations for discrete
+  CUDA, HIP and SYCL/Level Zero GPUs. Complete and unambiguous coverage of
+  accelerator inference bytes can establish local allocation even when DRM
+  counters are unavailable or driver overhead exceeds the process-counter
+  tolerance. Conflicting residency observations retain conservative handling.
+- Show the allocation-based source in detailed output, without changing
+  physical residency, raw inventories or Ollama-compatible memory sizes.
+  No native runtime, repository format, cache schema or dependency changes.
+
 ## 2.0.2
 
 - Coalesce concurrent GGUF header cache misses within a daemon. Listing,
