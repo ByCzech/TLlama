@@ -210,10 +210,16 @@ def build_sampling_kwargs(
         if key in toml_sampling:
             kwargs[key] = toml_sampling[key]
 
+    if "n_keep" in toml_sampling:
+        kwargs["n_keep"] = toml_sampling["n_keep"]
+    elif "n_keep" in global_sampling:
+        kwargs["n_keep"] = global_sampling["n_keep"]
+
     if "num_predict" in opts:
         kwargs["max_tokens"] = normalize_max_tokens_from_options(opts)
     elif "max_tokens" in toml_sampling:
-        kwargs["max_tokens"] = normalize_optional_max_tokens(toml_sampling["max_tokens"])
+        kwargs["max_tokens"] = (0 if toml_sampling["max_tokens"] == 0 else
+                                normalize_optional_max_tokens(toml_sampling["max_tokens"]))
     else:
         kwargs["max_tokens"] = normalize_optional_max_tokens(
             global_sampling.get("max_tokens")

@@ -107,6 +107,8 @@ def parameter_changes(spec, metadata, *, adapter_digest=None, draft_metadata=Non
             if adapter_digest:
                 changes['runtime.lora'] = adapter_digest
             continue
+        if key == 'n_gpu_layers' and value == 'auto':
+            value = None
         if key in ('n_threads', 'n_threads_batch') and value <= 0:
             value = -1
         if key == 'seed' and value == 2**32 - 1:

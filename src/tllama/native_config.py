@@ -119,19 +119,19 @@ def resolve_worker_config(
         raise ConfigError(f"request runtime: {exc}") from exc
     overlay(requested_runtime, "request")
     for name in ("n_threads", "n_threads_batch"):
-        if name in (runtime_overrides or {}) and runtime_overrides[name] <= 0:
+        if name in runtime and runtime[name] <= 0:
             runtime.pop(name, None)
             sources.pop(name, None)
     if (runtime_overrides or {}).get("n_gpu_layers") == 0:
         runtime["device"], sources["device"] = "none", "request CPU placement"
         for flag in ("op_offload", "offload_kqv"):
             runtime[flag], sources[flag] = False, "request CPU placement"
-    if (runtime_overrides or {}).get("context_shift") is True and mmproj is not None:
+    if mmproj is not None and (runtime_overrides or {}).get("context_shift") is True:
         raise ConfigError("num_keep context shifting is unsupported by the native multimodal runtime")
     if runtime.get("spec_type") in {"draft-mtp", "draft-dflash"} and "draft_n_max" not in runtime:
         runtime["draft_n_max"] = SPEC_DRAFT_N_MAX_DEFAULT
         sources["draft_n_max"] = "MTP default" if runtime["spec_type"] == "draft-mtp" else "DFlash default"
-    if (runtime_overrides or {}).get("n_gpu_layers") == -1:
+    if runtime["n_gpu_layers"] == "auto" or (runtime_overrides or {}).get("n_gpu_layers") == -1:
         runtime["n_gpu_layers"] = None
     device = runtime.get("device")
     if device is None:
@@ -180,6 +180,9 @@ def resolve_worker_config(
     if architecture:
         trained_context = runtime.get("kv_overrides", {}).get(f"{architecture}.context_length", trained_context)
     sampling = coerce_sampling_overrides(config.sampling_overrides)
+    if mmproj is not None and runtime.get("context_shift") and (
+            "n_keep" in sampling or (virtual_spec is not None and "n_keep" in virtual_spec.sampling)):
+        raise ConfigError("n_keep context shifting is unsupported by the native multimodal runtime")
     fit = runtime.get("fit")
     if device == "none":
         fit = False

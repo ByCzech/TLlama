@@ -22,7 +22,7 @@ EXTERNAL_DRAFT_DEFAULTS = {"draft_n_gpu_layers": "auto", "draft_type_k": "f16",
 
 RUNTIME_TYPES = {
     **EXTERNAL_DRAFT_TYPES,
-    "device": "str", "n_ctx": "int", "parallel": "int", "n_gpu_layers": "int",
+    "device": "str", "n_ctx": "int", "parallel": "int", "n_gpu_layers": "Union[str,int]",
     "fit": "bool", "fit_target_mib": "int",
     "split_mode": "int", "main_gpu": "int", "tensor_split": "List[float]",
     "use_mmap": "bool", "use_mlock": "bool", "kv_overrides": "Dict",
@@ -47,7 +47,7 @@ SAMPLING_TYPES = {
     "typical_p": "float", "presence_penalty": "float", "frequency_penalty": "float",
     "repeat_penalty": "float", "mirostat_mode": "int", "mirostat_tau": "float",
     "mirostat_eta": "float", "seed": "Optional[int]", "max_tokens": "Optional[int]",
-    "stop": "List[str]", "logit_bias": "Dict",
+    "stop": "List[str]", "logit_bias": "Dict", "n_keep": "int",
 }
 
 # Pinned common/arg.cpp::kv_cache_types and ggml/include/ggml.h. This intentionally
@@ -170,8 +170,8 @@ def runtime_problem(name: str, value: Any) -> str | None:
         return f"'{name}' must be nonnegative"
     if name in ("n_batch", "n_ubatch", "parallel") and value <= 0:
         return f"'{name}' must be positive"
-    if name == "n_gpu_layers" and value < -1:
-        return "'n_gpu_layers' must be -1 (all) or nonnegative"
+    if name == "n_gpu_layers" and not (value == "auto" or (isinstance(value, int) and not isinstance(value, bool) and -1 <= value < 2**31)):
+        return "'n_gpu_layers' must be auto, -1 (all) or a nonnegative int32"
     if name == "fit_target_mib" and value < 0:
         return "'fit_target_mib' must be nonnegative (MiB per device)"
     if name in ("split_mode", "rope_scaling_type", "numa"):
@@ -217,6 +217,8 @@ def sampling_problem(name: str, value: Any) -> str | None:
         return "'seed' must be -1 (random) or uint32"
     if annotation in ("int", "Optional[int]") and name != "seed" and value is not None and not -(2**31) <= value < 2**31:
         return f"'{name}' must fit the native int32 request parameter"
+    if name == "n_keep" and value < -1:
+        return "'n_keep' must be -1 or nonnegative"
     if name == "temperature" and value < 0:
         return "'temperature' must be nonnegative; native negative values would become greedy"
     if name == "mirostat_mode" and value not in (0, 1, 2):

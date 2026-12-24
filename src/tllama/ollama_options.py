@@ -22,7 +22,8 @@ def ollama_runtime_overrides(options):
         if public not in options:
             continue
         value = options[public]
-        problem = runtime_problem(native, value)
+        problem = ("must be an integer" if public == "num_gpu" and type(value) is not int
+                   else runtime_problem(native, value))
         if problem:
             raise ValueError(f"options.{public}: {problem}")
         values[native] = value
