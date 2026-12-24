@@ -2,10 +2,10 @@
 
 from copy import deepcopy
 
-from tllama.drm_residency import inference_residency
+from tllama.drm_residency import inference_residency, permits_native_locality
 from tllama.helpers.runner import RUNNER
 from tllama.native_memory import buffer_location
-from tllama.ps_memory import inference_memory
+from tllama.ps_memory import inference_memory, accelerator_allocations_local
 
 
 def _log_memory_sizes(memory):
@@ -229,10 +229,22 @@ def ollama_processes(generations, *, detailed=False, residency=None):
             compatibility = ollama_memory_summary(memory)
             size, size_vram = compatibility['size'], compatibility['size_vram']
             memory['ollama_compatibility'] = compatibility
-            memory['inference'] = inference_memory(memory)
+            ranges = []
+            inference = memory['inference'] = inference_memory(memory, accelerator_ranges=ranges)
             report = (residency or {}).get(entry['pid'])
+            observed = inference_residency(inference, report) if report is not None else None
+            if ((observed is None or observed['status'] == 'unknown')
+                    and accelerator_allocations_local(memory, inference, ranges)
+                    and permits_native_locality(inference, report)):
+                # Preserve raw DRM observation and distinguish the basis of
+                # this placement from measured/estimated physical residency.
+                observed = {'status': 'local', 'gtt_spill_bytes': 0,
+                            'source': 'native_allocation_locality'}
+                if report is None:
+                    report = {'source': 'linux_drm_fdinfo', 'scope': 'process_drm_clients',
+                              'status': 'unavailable', 'devices': []}
             if report is not None:
-                memory['residency'] = {**report, 'inference': inference_residency(memory['inference'], report)}
+                memory['residency'] = {**report, 'inference': observed}
         else:
             size, size_vram = entry['memory_sizes']
         family = metadata.get('arch', 'unknown')

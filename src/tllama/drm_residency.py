@@ -136,6 +136,35 @@ def inference_residency(inference, report):
     return unknown
 
 
+def permits_native_locality(inference, report):
+    """Do not hide incomplete or conflicting observed residency evidence.
+
+    Native allocation locality may resolve a missing physical observation
+    or a positive VRAM accounting discrepancy (driver overhead). Evidence
+    of nonlocal residency, a VRAM shortfall or a partial DRM read is left
+    to the existing conservative physical-residency policy.
+    """
+    if report is None:
+        return True
+    if report['status'] == 'unavailable':
+        return not report['devices']
+    if report['status'] != 'observed':
+        return False
+    vram = 0
+    for adapter in report['devices']:
+        for client in adapter.get('clients', ()):
+            requested, resident = client['requested_bytes'], client['resident_bytes']
+            if 'vram' in requested and requested['vram'] > resident.get('vram', 0):
+                return False
+        for region, value in adapter['resident_bytes'].items():
+            if region.startswith('vram'):
+                vram += value
+            elif (region.startswith(('gtt', 'system', 'stolen'))
+                  or region in {'memory', 'cpu'}) and value:
+                return False
+    return vram >= inference['accelerator_bytes']
+
+
 def observe_workers(generations):
     return {pid: read_drm_residency(pid) for pid in {entry['pid'] for entry in generations}
             if pid is not None}

@@ -186,7 +186,13 @@ accelerator when the AMD requested and resident counters agree on the amount
 and requested VRAM is within 1% of the inference allocation. `~` marks the
 estimate. For a qualified AMD zero-spill observation, intentional GTT
 allocations do not prevent a local placement label; they remain visible in
-the detailed raw per-device residency. See [native-memory.md](native-memory.md)
+the detailed raw per-device residency. When all accelerator inference bytes
+are covered by qualified native device-local allocations (CUDA, HIP or
+SYCL/Level Zero on discrete GPUs), placement can also be determined without
+DRM counters. `ps --detailed` identifies this allocation-based source;
+it is not a measurement of physical residency. The 1% tolerance is only
+used for the process-counter method, and conflicting DRM observations still
+prevent a local label. See [native-memory.md](native-memory.md)
 for compatibility sizing and native inventory.
 
 ## Cold metadata and waiting

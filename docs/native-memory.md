@@ -27,7 +27,27 @@ exceed requested GTT, and resident VRAM covers the accelerator inference
 bytes within the same 1% tolerance, with no other observed nonlocal memory.
 Incomplete or contradictory counters leave placement unknown. These process-level
 counters do not identify individual inference tensors. UMA and unknown measurements
-have their own labels in the client. Residency is omitted from compact ps.
+have their own labels in the client.
+
+When DRM cannot qualify placement, TLlama can use the native
+`allocation_locality` extension: every inference byte assigned to a discrete
+GPU must be covered by an unambiguous binding to an owned, device-local
+allocation. Ordinary CUDA (`cudaMalloc`), HIP (`hipMalloc`) and SYCL/Level Zero
+(`sycl::malloc_device`, `zeMemAllocDevice`) device allocations qualify when
+their native properties explicitly identify a discrete GPU. Weight padding
+and unrelated host helpers need not be covered. Managed, imported, shared,
+unknown or ambiguous allocations do not qualify; Vulkan heap locality alone
+does not qualify either. Known DRM spill estimates take precedence. Partial
+or conflicting DRM observations, including unexplained host residency or
+VRAM shortfall, prevent this fallback.
+
+For this allocation-based result, `memory.residency.inference.source` is
+`native_allocation_locality` and its status is `local` with zero inferred
+GTT spill. The detailed human display identifies the source. This describes
+the allocation, not measured physical page residency; raw DRM fields and
+`physical_residency_bytes` are unchanged. The 1% process-counter tolerance
+does not apply to this proof, so extra driver/runtime VRAM is not interpreted
+as spill. Residency is omitted from compact ps.
 
 ## Ollama-compatible process summary
 

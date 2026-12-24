@@ -79,6 +79,8 @@ def _memory_details(inference, residency, *, decimal_units):
     if observed.get('status') == 'estimated':
         size = size_text(observed['gtt_spill_bytes'], decimal_units=decimal_units)
         lines.append(f'  GTT SPILL (estimate): {size}')
+    elif observed.get('source') == 'native_allocation_locality':
+        lines.append('  PLACEMENT SOURCE: native device-local allocations (not physical residency)')
     return lines
 
 
