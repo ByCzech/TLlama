@@ -18,9 +18,9 @@ DEFINITION = '[llm]\nfrom="missing.gguf"\n'
 
 
 @pytest.mark.parametrize('payload', [
-    {'model': 'new', 'from': 'qwen3:8b'},
     {'model': 'new', 'modelfile': 'FROM qwen3:8b'},
-    {'model': 'new', 'files': {'weights.gguf': 'sha256:' + 'a' * 64}},
+    {'model': 'new', 'files': {'weights.gguf': 'invalid'}},
+    {'model': 'new', 'from': 'qwen3:8b', 'files': {'weights.gguf': 'sha256:' + 'a' * 64}},
     {'model': 'new', 'messages': [{'role': 'user', 'content': 'hello'}]},
     {'model': 'new', 'definition': DEFINITION, 'from': 'qwen3:8b'},
     {'model': 'new', 'definition': DEFINITION, 'stream': False},

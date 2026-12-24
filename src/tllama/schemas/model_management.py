@@ -1,6 +1,8 @@
 """Explicit local model-definition operations, independent of inference options."""
 
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, Field, field_validator
+from typing import Any, Annotated
+
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, Field, field_validator, model_validator
 
 
 class ModelReferenceRequest(BaseModel):
@@ -57,3 +59,34 @@ class CreateRequest(BaseModel):
     uploads: dict[str, list[UploadedFile]] = Field(default_factory=dict)
     force: StrictBool = False
     dry_run: StrictBool = False
+
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+BlobDigest = Annotated[StrictStr, Field(pattern=r'^sha256:[0-9a-f]{64}$')]
+
+
+class StructuredCreateRequest(BaseModel):
+    """Supported Ollama subset. Unknown features never turn into no-ops."""
+    model_config = ConfigDict(extra='forbid', populate_by_name=True)
+    model: StrictStr = Field(min_length=1)
+    from_: StrictStr | None = Field(default=None, alias='from', min_length=1)
+    files: dict[str, BlobDigest] | None = None
+    draft_files: dict[str, BlobDigest] | None = None
+    adapters: dict[str, BlobDigest] | None = None
+    parameters: dict[str, Any] | None = None
+    system: StrictStr | None = None
+    stream: StrictBool = True
+    force: StrictBool = False
+
+    @model_validator(mode='after')
+    def require_source(self):
+        if (self.from_ is None) == (not self.files):
+            raise ValueError("Structured create requires exactly one source: local 'from' or GGUF 'files'.")
+        if self.files is not None and not self.files:
+            raise ValueError("files must not be empty.")
+        if self.draft_files is not None and not self.draft_files:
+            raise ValueError("draft_files must not be empty.")
+        if self.adapters is not None and len(self.adapters) != 1:
+            raise ValueError("Only one GGUF LoRA adapter is supported.")
+        return self

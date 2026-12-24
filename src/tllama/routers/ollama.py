@@ -23,8 +23,9 @@ from tllama.embedding_contract import embedding_capable
 from tllama.decision_contract import has_decision_head, decision_capable
 from tllama.native_embeddings import embedding_response
 from tllama.schemas.embeddings import OllamaEmbedRequest, OllamaLegacyEmbeddingRequest
-from tllama.schemas.model_management import CopyRequest, CreateRequest, DeleteRequest, ShowRequest, PullRequest
+from tllama.schemas.model_management import CopyRequest, CreateRequest, StructuredCreateRequest, DeleteRequest, ShowRequest, PullRequest
 from tllama.model_definitions import copy_definition, create_definition
+from tllama.structured_create import create_structured_definition
 from tllama.model_management_errors import CREATE_HINT, PULL_HINT, with_contract_hint
 from tllama.residency import _settle_owned
 from tllama.model_uploads import has_blob as repository_has_blob, receive_blob
@@ -388,11 +389,18 @@ async def upload_blob(digest: str, request: Request):
 
 
 @router.post('/create')
-async def create_model(request: CreateRequest):
+async def create_model(request: CreateRequest | StructuredCreateRequest):
     try:
+        if isinstance(request, StructuredCreateRequest):
+            result = await _settle_owned(asyncio.create_task(asyncio.to_thread(
+                create_structured_definition, model_manager, request)))
+            if request.stream:
+                return StreamingResponse(iter([json.dumps(result, ensure_ascii=False) + '\n']),
+                                         media_type='application/x-ndjson')
+            return result
         return await _settle_owned(asyncio.create_task(asyncio.to_thread(
             create_definition, model_manager, request.model, request.definition, request.uploads,
-            force=request.force, dry_run=request.dry_run)))
+            force=request.force, dry_run=request.dry_run, parameters=request.parameters)))
     except FileExistsError as exc:
         raise HTTPException(409, str(exc)) from exc
     except FileNotFoundError as exc:

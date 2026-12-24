@@ -27,6 +27,7 @@ BASE_METADATA_KEYS = (
     "general.file_type",
     "general.quantization_version",
     "general.type",
+    "adapter.type",
     "general.license",
     "general.license.name",
     "general.license.link",
