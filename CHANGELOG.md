@@ -5,6 +5,16 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 2.0.4
+
+- Accept qualified native device-local inference placement with intentional
+  AMD GTT allocations even when the worker opens multiple DRM adapters.
+  Require each relevant DRM client to have no unexplained VRAM deficit or
+  GTT excess; incomplete or conflicting observations still prevent fallback.
+- Preserve the existing single-adapter physical spill estimate, raw memory
+  inventory and compatibility sizes. No native runtime, repository format,
+  cache schema or dependency changes.
+
 ## 2.0.3
 
 - Qualify `ps` placement from native device-local allocations for discrete

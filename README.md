@@ -136,7 +136,11 @@ evidence for discrete CUDA, HIP and SYCL/Level Zero devices, independently of
 the process-counter tolerance. Detailed output distinguishes this evidence
 from physical residency. See the [changelog](CHANGELOG.md#203).
 
-Upgrading from 1.4.1 or later to 2.0.3 needs no repository conversion or manual
+Version 2.0.4 corrects allocation-based GPU placement when a worker opens
+multiple DRM adapters and uses intentional AMD GTT allocations.
+See the [changelog](CHANGELOG.md#204).
+
+Upgrading from 1.4.1 or later to 2.0.4 needs no repository conversion or manual
 cache reset. Header-cache schema 10 is refreshed lazily; valid content digests
 remain reusable. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)
