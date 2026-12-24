@@ -1,4 +1,4 @@
-"""Shared ownership and preparation for public native text/image endpoints."""
+"""Shared ownership and preparation for public native text and inline media endpoints."""
 
 from __future__ import annotations
 
@@ -17,12 +17,15 @@ from tllama.helpers.prompt_render import render_generate_text
 from tllama.helpers.reasoning_split import detect_reasoning_format, completion_reasoning_format
 from tllama.helpers.thinking import normalize_think, openai_effort_values, uses_inkling_mini_template
 from tllama.helpers.vision import content_carries_images, request_carries_images, NO_MULTIMODAL_SUPPORT
+from tllama.audio_input import content_carries_audio
 from tllama.native_api import (NativeAPI, ReplyContext, ollama_response, openai_response,
-                              ollama_stream, openai_stream, public_error)
+                              ollama_stream, openai_stream, openai_text_response, openai_text_stream, public_error)
 from tllama.native_config import _plain
+from tllama.native_disconnect import inference_until_disconnect
 from tllama.ollama_options import ollama_runtime_overrides
-from tllama.ollama_context import prepare_ollama_context, truncate_completion
-from tllama.native_fim import prepare_fim, validate_fim_input
+from tllama.ollama_context import (effective_slot_context, prepare_chat_context,
+                                   reject_oversized_input, truncate_completion)
+from tllama.native_fim import prepare_fim, prepare_fim_completion, validate_fim_input
 from tllama.native_tool_input import tool_options
 from tllama.native_requests import (NativeRequest, prepare_ollama_chat, prepare_openai_chat,
                                    prepare_completion, prepare_ollama_generate_chat,
@@ -103,6 +106,8 @@ def _validate(request, api, kind):
                 if request.template is not None:
                     raise ValueError("Images in /api/generate use the model template; request template is unsupported")
                 return _normalize_generate_messages(request)
+    elif kind == "completion":
+        validate_sampling_options(openai_sampling_options(request))
     else:
         openai_effort_values(request)
         validate_sampling_options(openai_sampling_options(request))
@@ -178,19 +183,46 @@ async def _completion_request(request, lease, metadata) -> NativeRequest:
     # Preserve the former completion tokenizer's initial duplicate-BOS rule.
     if bos and prompt.startswith(bos) and len(tokens) > 1 and tokens[0] == tokens[1]:
         tokens = tokens[1:]
-    if "num_keep" in request.options:
-        context = (lease.worker.props or {}).get("default_generation_settings", {}).get("n_ctx")
-        if type(context) is not int or context < 1:
-            raise WorkerProtocolError("num_keep requires the effective native context")
+    if request.truncate is not None or "n_keep" in body:
+        context = effective_slot_context(lease.worker)
         if len(tokens) >= context:
+            if request.truncate is False:
+                reject_oversized_input(len(tokens), context)
             raw = await lease.worker.tokenize(prompt, add_special=False)
             add_bos = bool(raw and len(tokens) > len(raw) and tokens[-len(raw):] == raw)
-            tokens = truncate_completion(tokens, context, request.options["num_keep"], add_bos=add_bos)
+            # When explicitly opting into truncation, keep a template-supplied
+            # BOS as well, even with no requested ordinary prefix tokens.
+            if request.truncate is True and bos and prompt.startswith(bos):
+                add_bos = add_bos or bool(raw and tokens and raw[0] == tokens[0])
+            tokens = truncate_completion(tokens, context, body.get("n_keep", 0), add_bos=add_bos)
     body["prompt"] = tokens  # Native mixed token input does not add another BOS.
     return replace(prepared, payload=body)
 
 
-async def serve_native(manager, request, *, api, kind="chat"):
+async def serve_native(manager, request, *, api, kind="chat", http_request=None, reply=None, chat_builder=None, count_tokens=False, input_truncate=None):
+    if http_request is None:
+        return await _serve_native(manager, request, api=api, kind=kind, reply=reply, chat_builder=chat_builder, count_tokens=count_tokens,
+                                      input_truncate=input_truncate)
+
+    response = None
+
+    async def prepare():
+        nonlocal response
+        response = await _serve_native(manager, request, api=api, kind=kind, reply=reply, chat_builder=chat_builder, count_tokens=count_tokens,
+                                      input_truncate=input_truncate)
+        return response
+
+    try:
+        # Watch the connection during the load and preparation of streams as
+        # well as during complete non-streaming requests.
+        return await inference_until_disconnect(http_request, prepare)
+    except BaseException:
+        if isinstance(response, NativeStreamingResponse):
+            await _settle_owned(asyncio.create_task(response._cleanup([])))
+        raise
+
+
+async def _serve_native(manager, request, *, api, kind, reply=None, chat_builder=None, count_tokens=False, input_truncate=None):
     stack, transferred = AsyncExitStack(), False
     phase = "prepare"
     try:
@@ -217,33 +249,68 @@ async def serve_native(manager, request, *, api, kind="chat"):
         lease = await stack.enter_async_context(manager.acquire_native_model(
             request.model, keep_alive=keep_alive, operation="generation", **load_kwargs))
         context = ReplyContext(request.model, started_ns=started, acquired_ns=time.monotonic_ns())
+        if api == "openai" and kind == "completion":
+            context = replace(context, completion_id="cmpl-" + context.completion_id.removeprefix("chatcmpl-"))
         metadata = lease_metadata(lease)
         phase = "prepare"
-        if normalized and any(content_carries_images(message['content']) for message in normalized):
+        has_images = any(content_carries_images(message['content']) for message in normalized or ())
+        has_audio = any(content_carries_audio(message['content']) for message in normalized or ())
+        if has_images or has_audio:
             modalities = (lease.worker.props or {}).get('modalities')
-            if not isinstance(modalities, dict) or modalities.get('vision') is not True:
+            if has_images and (not isinstance(modalities, dict) or modalities.get('vision') is not True):
                 raise ValueError(NO_MULTIMODAL_SUPPORT)
-        if kind == "completion" and normalized is not None:
+            if has_audio and (not isinstance(modalities, dict) or modalities.get('audio') is not True):
+                raise ValueError("This model does not support audio input")
+        if kind == "completion" and api == "openai":
+            options = openai_sampling_options(request)
+            if request.suffix is not None:
+                prepared = await prepare_fim_completion(request.prompt, request.suffix,
+                                                        options, lease, metadata)
+            else:
+                # The caller owns the prompt; no chat template, system message
+                # or hidden reasoning splitter is applied to text completions.
+                prepared = prepare_completion(request.prompt, options, resolved=lease.resolved,
+                                              metadata_info=metadata)
+        elif kind == "completion" and normalized is not None:
             prepared = prepare_ollama_generate_chat(request, resolved=lease.resolved, metadata_info=metadata,
                                                    normalized_messages=normalized)
         elif kind == "completion":
             prepared = await _completion_request(request, lease, metadata)
         else:
-            builder = prepare_ollama_chat if api == "ollama" else prepare_openai_chat
+            builder = chat_builder or (prepare_ollama_chat if api == "ollama" else prepare_openai_chat)
             prepared = builder(request, resolved=lease.resolved, metadata_info=metadata, normalized_messages=normalized)
         if api == "ollama":
-            prepared = await prepare_ollama_context(prepared, lease)
-        native = NativeAPI(lease.worker, prepared)
+            prepared = await prepare_chat_context(prepared, lease, truncate=request.truncate)
+        elif input_truncate is not None:
+            prepared = await prepare_chat_context(prepared, lease, truncate=input_truncate,
+                                                  disabled_policy="truncation=disabled")
+        elif has_audio:
+            # Chat Completions has no input truncation policy. Do not silently
+            # discard audio or rely on text-only rendering/tokenization.
+            prepared = await prepare_chat_context(prepared, lease, truncate=False,
+                                                  disabled_policy="audio input is not truncated")
         phase = "inference"
+        if count_tokens:
+            return {"input_tokens": await lease.worker.count_chat_tokens(prepared.body())}
+        native = NativeAPI(lease.worker, prepared)
         if not request.stream:
             result = await native.result()
-            return ollama_response(result, context, kind=kind) if api == "ollama" else openai_response(result, context)
+            if reply is not None:
+                return reply.result(result, context)
+            if api == "ollama":
+                return ollama_response(result, context, kind=kind)
+            return (openai_text_response if kind == "completion" else openai_response)(result, context)
 
         async def body():
+            if reply is not None:
+                async with aclosing(reply.stream(native, context)) as frames:
+                    async for frame in frames:
+                        yield frame
+                return
             try:
                 async with native.stream() as events:
                     frames = (ollama_stream(events, context, kind=kind) if api == "ollama" else
-                              openai_stream(events, context, include_usage=bool(
+                              (openai_text_stream if kind == "completion" else openai_stream)(events, context, include_usage=bool(
                                   request.stream_options and request.stream_options.include_usage)))
                     async with aclosing(frames):
                         async for frame in frames:

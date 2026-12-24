@@ -1,3 +1,37 @@
+tllama (1.7.0-1) unstable; urgency=medium
+
+  * Recommend tllama-server 1.2.0~dev+b13368.2-2 or newer for local inference.
+    Client-only installations can omit the native runtime.
+  * Accept native build b13368-e9b506b2f2 for generation and embeddings.
+  * Show sharded GGUF download progress and register the shared model name.
+  * Add chat reasoning budgets, worker arguments and optional LLAMA_ARG_*
+    inheritance.
+  * Improve CLI help and update both installed manual pages.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Fri, 18 Dec 2026 15:50:00 +0100
+
+tllama (1.6.6-1) unstable; urgency=medium
+
+  * Advertise thinking in /api/show for qualified chat templates, including
+    Inkling 2 Mini with and without a projector.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Sat, 28 Nov 2026 02:31:33 +0100
+
+tllama (1.6.5-1) unstable; urgency=medium
+
+  * Fix offline tools capability detection for chat templates with
+    generation blocks, including the original Inkling 2 Mini template.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Sat, 28 Nov 2026 01:45:09 +0100
+
+tllama (1.6.4-1) unstable; urgency=medium
+
+  * Accept audited native b12774-6f45615ca8 from
+    tllama-server 1.1.0~dev+b12774.2-1.
+  * Document the default Inkling all-v3 Vulkan profile and its overrides.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Sat, 28 Nov 2026 00:38:07 +0100
+
 tllama (1.6.3-1) unstable; urgency=medium
 
   * Accept audited native b12774-c29915854a from the llama.cpp 1.1.0-based

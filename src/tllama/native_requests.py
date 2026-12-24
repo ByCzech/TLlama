@@ -1,7 +1,7 @@
-"""Prepare text/image chat payloads from a lease's resolved configuration.
+"""Prepare text and inline media chat payloads from a lease's resolved configuration.
 
 No model lookup, transport, prompt rendering or public route selection occurs
-here. Generate route selection and live vision capability checks live in
+here. Generate route selection and live media capability checks live in
 native_routes.
 """
 
@@ -19,6 +19,7 @@ from tllama.native_config import ResolvedWorkerConfig, build_native_sampling, _p
 from tllama.native_params import freeze_values
 from tllama.native_tool_input import tool_options, tool_history
 from tllama.helpers.vision import normalize_image_content_parts, to_image_data_url
+from tllama.audio_input import ChatAudioBudget
 
 
 class UnsupportedNativeInput(ValueError):
@@ -52,23 +53,31 @@ class NativeRequest:
 
 
 def normalize_chat_input(messages, *, tool_api="ollama"):
-    """Validate text/image inputs before admission, preserving all media order."""
+    """Validate text/inline media before admission, preserving all media order."""
     result = []
+    audio_budget = ChatAudioBudget()
+    allowed_parts = {'text', 'image_url', 'input_audio'} if tool_api == 'openai' else {'text', 'image_url'}
     for message in messages:
         value = message.model_dump(exclude_none=True) if hasattr(message, "model_dump") else dict(message)
         if value.get("function_call") is not None or value.get("role") == "function":
             raise UnsupportedNativeInput("Deprecated function-call history needs an explicit native mapping")
         content = value.get("content")
         if isinstance(content, list):
-            if any(not isinstance(part, dict) or part.get("type") not in {'text', 'image_url'} for part in content):
-                raise UnsupportedNativeInput("Native chat adapter accepts only text and image_url content parts")
+            if any(not isinstance(part, dict) or not isinstance(part.get("type"), str)
+                   or part["type"] not in allowed_parts for part in content):
+                raise UnsupportedNativeInput("Unsupported chat content part")
             if any(part['type'] == 'text' and not isinstance(part.get("text"), str) for part in content):
                 raise ValueError("Text content parts need string text")
+            if any(part["type"] == "input_audio" for part in content):
+                if value.get("role") != "user":
+                    raise UnsupportedNativeInput("input_audio is supported only in user messages")
+                content = [audio_budget.normalize(part) if part["type"] == "input_audio" else part
+                           for part in content]
             content = normalize_image_content_parts(content)
         elif content is None:
             content = ""
         if not isinstance(content, (str, list)) or not isinstance(value.get("role"), str):
-            raise ValueError("Chat messages need a string role and text/image content")
+            raise ValueError("Chat messages need a string role and text or inline media content")
         images = value.get('images') or []
         if not isinstance(images, list) or any(not isinstance(image, str) for image in images):
             raise ValueError('Message images must be an array of base64 strings')
@@ -209,13 +218,14 @@ def openai_sampling_options(request):
     }.items() if value is not None}
 
 
-def prepare_openai_chat(request, *, resolved: ResolvedWorkerConfig, metadata_info=None, normalized_messages=None):
+def prepare_openai_chat(request, *, resolved: ResolvedWorkerConfig, metadata_info=None, normalized_messages=None,
+                        think_override=None):
     # Do not silently send names which the pinned native parser ignores.
     if request.functions is not None or request.function_call is not None:
         raise UnsupportedNativeInput("Deprecated functions/function_call needs an explicit native mapping; use tools/tool_choice")
     opts = openai_sampling_options(request)
     thinking_metadata = _chat_metadata(metadata_info, resolved, request.tools)
-    effort = select_openai_think(request, thinking_metadata)
+    effort = select_openai_think(request, thinking_metadata, think_override=think_override)
     return prepare_chat(request.messages, opts, resolved=resolved, metadata_info=metadata_info,
                         think=effort, response_format=request.response_format, tools=request.tools,
                         tool_choice=request.tool_choice, parallel_tool_calls=request.parallel_tool_calls,

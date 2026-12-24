@@ -104,3 +104,12 @@ def test_a_stream_error_frame_is_a_plain_sse_data_frame():
     payload = json.loads(frame[len("data: "):])
     assert sorted(payload["error"]) == ["code", "message", "param", "type"]
     assert payload["error"]["message"] == "boom"
+
+
+@pytest.mark.parametrize('path', ['/v1/messages', '/v1/messages/count_tokens'])
+def test_anthropic_browser_body_refusal_has_messages_error_shape(client, path):
+    response = client.post(path, content='{}',
+                           headers={'Origin': 'http://localhost:3000', 'Content-Type': 'text/plain'})
+    assert response.status_code == 415
+    assert response.json()['type'] == 'error'
+    assert response.json()['error']['type'] == 'invalid_request_error'

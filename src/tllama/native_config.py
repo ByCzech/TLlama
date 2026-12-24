@@ -21,11 +21,12 @@ from tllama.native_cli import RUNTIME_OPTION_NAMES
 from tllama.native_params import freeze_values, kv_type_name, runtime_problem, SPEC_DRAFT_N_MAX_DEFAULT
 from tllama.worker_config import WorkerLaunchSpec
 from tllama.decision_contract import decision_type
+from tllama.embedding_contract import EmbeddingDimensionPolicy, resolve_dimension_policy
 from tllama.ollama_options import resolve_ollama_speculation
 from tllama.helpers.draft_metadata import active_draft
 
 
-_DEFAULTS = {"n_gpu_layers": -1, "flash_attn": False, "n_batch": 512, "n_ubatch": 512,
+_DEFAULTS = {"parallel": 1, "n_gpu_layers": -1, "flash_attn": False, "n_batch": 512, "n_ubatch": 512,
              "use_mmap": True, "use_mlock": False, "last_n_tokens_size": 64,
              "type_k": "f16", "type_v": "f16", "embedding": False, "pooling_type": -1,
              "context_shift": False}
@@ -46,6 +47,7 @@ class ResolvedWorkerConfig:
     model_stop: tuple[str, ...] | None
     system_prompt: str | None
     fim_order: str = "auto"
+    embedding_dimensions: EmbeddingDimensionPolicy = field(default_factory=EmbeddingDimensionPolicy)
 
 
 def _plain(value):
@@ -117,19 +119,19 @@ def resolve_worker_config(
         raise ConfigError(f"request runtime: {exc}") from exc
     overlay(requested_runtime, "request")
     for name in ("n_threads", "n_threads_batch"):
-        if name in (runtime_overrides or {}) and runtime_overrides[name] <= 0:
+        if name in runtime and runtime[name] <= 0:
             runtime.pop(name, None)
             sources.pop(name, None)
     if (runtime_overrides or {}).get("n_gpu_layers") == 0:
         runtime["device"], sources["device"] = "none", "request CPU placement"
         for flag in ("op_offload", "offload_kqv"):
             runtime[flag], sources[flag] = False, "request CPU placement"
-    if (runtime_overrides or {}).get("context_shift") is True and mmproj is not None:
+    if mmproj is not None and (runtime_overrides or {}).get("context_shift") is True:
         raise ConfigError("num_keep context shifting is unsupported by the native multimodal runtime")
     if runtime.get("spec_type") in {"draft-mtp", "draft-dflash"} and "draft_n_max" not in runtime:
         runtime["draft_n_max"] = SPEC_DRAFT_N_MAX_DEFAULT
         sources["draft_n_max"] = "MTP default" if runtime["spec_type"] == "draft-mtp" else "DFlash default"
-    if (runtime_overrides or {}).get("n_gpu_layers") == -1:
+    if runtime["n_gpu_layers"] == "auto" or (runtime_overrides or {}).get("n_gpu_layers") == -1:
         runtime["n_gpu_layers"] = None
     device = runtime.get("device")
     if device is None:
@@ -169,7 +171,18 @@ def resolve_worker_config(
         if (virtual_spec.sampling or virtual_spec.stop or virtual_spec.system_prompt is not None
                 or virtual_spec.fim_order != "auto"):
             raise ConfigError("Embedding/Decision workers do not accept model sampling, system prompts or FIM settings")
+    if runtime["embedding"] or decision is not None:
+        if runtime["parallel"] != 1 and sources["parallel"] in {"request", "TOML"}:
+            raise ConfigError("parallel slots require a generation worker")
+        runtime["parallel"], sources["parallel"] = 1, "non-generation worker"
+    trained_context = (metadata or {}).get("context_length")
+    architecture = (metadata or {}).get("arch")
+    if architecture:
+        trained_context = runtime.get("kv_overrides", {}).get(f"{architecture}.context_length", trained_context)
     sampling = coerce_sampling_overrides(config.sampling_overrides)
+    if mmproj is not None and runtime.get("context_shift") and (
+            "n_keep" in sampling or (virtual_spec is not None and "n_keep" in virtual_spec.sampling)):
+        raise ConfigError("n_keep context shifting is unsupported by the native multimodal runtime")
     fit = runtime.get("fit")
     if device == "none":
         fit = False
@@ -184,7 +197,8 @@ def resolve_worker_config(
             version_policy=config.runtime_version_policy,
             inherit_llama_args=config.inherit_llama_args,
             memory_source=config.memory_source, memory_compare=config.memory_compare,
-            n_ctx=int(runtime["n_ctx"]), fit=fit,
+            n_ctx=runtime["n_ctx"], parallel=runtime["parallel"], fit=fit,
+            trained_context=trained_context if runtime["parallel"] > 1 and not runtime["n_ctx"] else None,
             n_gpu_layers=None if runtime["n_gpu_layers"] is None else int(runtime["n_gpu_layers"]),
             type_k=runtime["type_k"], type_v=runtime["type_v"], flash_attn=runtime["flash_attn"],
             embedding=runtime["embedding"], pooling_type=runtime["pooling_type"],
@@ -200,7 +214,9 @@ def resolve_worker_config(
                                 freeze_values(sampling), freeze_values(virtual_spec.sampling) if virtual_spec else None,
                                 tuple(virtual_spec.stop) if virtual_spec else None,
                                 virtual_spec.system_prompt if virtual_spec else None,
-                                virtual_spec.fim_order if virtual_spec else "auto")
+                                virtual_spec.fim_order if virtual_spec else "auto",
+                                resolve_dimension_policy(config.allow_unverified_dimensions,
+                                                         virtual_spec.embedding if virtual_spec else {}))
 
 
 def build_native_sampling(opts: dict, metadata_info: dict | None = None, *,

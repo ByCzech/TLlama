@@ -44,6 +44,7 @@ SETTINGS = {
     'engine.version_policy': ('str', 'warn', 'TLLAMA_RUNTIME_VERSION_POLICY', 'runtime_version_policy'),
     'engine.backend_priority': ('names', list(DEFAULT_BACKEND_PRIORITY), 'TLLAMA_BACKEND_PRIORITY', 'backend_priority'),
     'engine.ignore_unsupported_runner': ('bool', False, 'TLLAMA_IGNORE_UNSUPPORTED_RUNNER', 'ignore_unsupported_runner'),
+    'embedding.allow_unverified_dimensions': ('bool', False, 'TLLAMA_EMBEDDING_ALLOW_UNVERIFIED_DIMENSIONS', 'allow_unverified_dimensions'),
     'telemetry.memory_source': ('str', 'auto', 'TLLAMA_MEMORY_SOURCE', 'memory_source'),
     'telemetry.memory_compare': ('bool', False, 'TLLAMA_MEMORY_COMPARE', 'memory_compare'),
     'runtime.n_ctx': ('int', 0, 'TLLAMA_CONTEXT_LENGTH', 'context_length'),

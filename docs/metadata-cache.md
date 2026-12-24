@@ -72,15 +72,18 @@ The hash-like file name is not intended to be human-readable. The JSON content c
 
 ## What Is Cached
 
-The cache stores normalized metadata used by TLlama.
+The cache stores normalized metadata and scalar GGUF header fields used by
+TLlama. Verbose arrays and tensor inventories are read on demand and are not
+persisted. Schema 10 lazily refreshes older header entries; valid independent
+content digests remain reusable.
 
-Illustrative header-cache document (current header schema 9, independent digest
-schema 2, cache envelope 2; unchanged by the 1.6.0 upgrade):
+Illustrative header-cache document (current header schema 10, independent digest
+schema 2, cache envelope 2):
 
 ```json
 {
   "cache_format_version": 2,
-  "schema_version": 9,
+  "schema_version": 10,
   "created_at": "2026-04-26T02:20:27.679666+00:00",
   "model": {
     "name": "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M",

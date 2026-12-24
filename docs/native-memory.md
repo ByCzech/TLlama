@@ -2,8 +2,27 @@
 
 From 1.2, request `/api/ps?detailed=true` to obtain the `memory` inventory and
 generation/lifecycle diagnostics described here. Plain `/api/ps` returns the
-compact compatibility summary. Both use cached observations and the same
-SIZE/PROCESSOR policy; the compact path does not copy the native inventory.
+compact compatibility summary. Both use the same compatibility sizes and the
+native inventory is cached. The detailed path also reads the worker's Linux DRM
+counters when available. The human `ps` requests that detailed path.
+
+## TLlama inference placement
+
+`memory.inference` groups unique native weight ranges and other buffers by
+their role in inference. `size_bytes` is the sum of `cpu_bytes` and
+`accelerator_bytes`. `host_extra_bytes` covers auxiliary host allocations
+such as mapped input-only weights and host-pinned staging. Device names come
+from the native report. Incomplete inventory or assignment leaves the
+breakdown unknown.
+
+`memory.residency` describes worker-level DRM residency independently of
+inference allocation sizes. It groups DRM clients by adapter and deduplicates
+FDs with the same client ID. Its raw region values include deliberate GTT
+allocations. An estimated GTT spill requires one unambiguous discrete
+accelerator, matching AMD VRAM deficit and GTT excess, and agreement within
+1% between requested VRAM and inference bytes. These process-level counters
+do not identify individual inference tensors. UMA and unknown measurements
+have their own labels in the client. Residency is omitted from compact ps.
 
 ## Ollama-compatible process summary
 
@@ -64,9 +83,10 @@ remain null. The misleading `excluded_host_bytes` field is replaced by these
 separate terms; the difference also includes mmap holes and padding.
 Detailed inventory `scope`, `precision`, sizes, buffers, assignments and
 allocation locality are unchanged. Both memory and API smoke scripts consume
-the same display derivation and no longer require weight-assignment GPU bytes
-to equal device-buffer capacity. The client only formats server-provided
-sizes and their ratio; it does not infer placement from a GGUF size or layers.
+the same compatibility derivation and no longer require weight-assignment
+GPU bytes to equal device-buffer capacity. Human `ps` instead formats
+`memory.inference` and the optional residency estimate; it does not infer
+placement from a GGUF size or layer count. JSON compatibility sizes are unchanged.
 
 ## Source selection
 
@@ -76,16 +96,17 @@ partial/unavailable; only a failed observation permits the separate log fallback
 Native mode does not replace missing native data with log totals. Log mode uses
 the independently audited initial-load parser. `memory_compare=true` retains
 both observations for comparison without merging their IDs or measurements.
-`/api/ps` reads cached observations; polling does not reset TTL or load a model.
+Compact `/api/ps` reads cached observations; detailed ps additionally reads
+process DRM counters where available. Neither resets TTL nor loads a model.
 
 ## Optional tensor diagnostics (0117)
 
 `WorkerLaunchSpec.memory_tensor_diagnostics` is an internal diagnostic setting,
 an integer from 0 to 4096. Its default 0 emits no native flag and preserves
 ordinary startup with older workers. A positive value passes the explicit
-`--memory-tensor-diagnostics N` argument; inherited `LLAMA_ARG_*` settings are
-still removed. No daemon setting, model TOML field or general native-args
-passthrough is introduced. Enabling it requires a native build supporting the
+`--memory-tensor-diagnostics N` argument; inherited `LLAMA_ARG_*` settings are filtered by default. This internal field
+has no dedicated daemon/model setting; the separately documented
+`[engine].args` and `inherit_llama_args` controls remain available. Enabling it requires a native build supporting the
 flag; this does not change any supported/default fingerprint.
 
 When present, `memory.weight_storage.tensor_diagnostics` follows the pinned

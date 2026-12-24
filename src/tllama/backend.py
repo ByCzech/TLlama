@@ -19,7 +19,7 @@ from typing import Dict, Optional, Any, List, Mapping
 from tllama.config import BackendConfig, ConfigError
 from tllama.daemon_config import current_daemon_config, load_daemon_config
 from tllama.helpers.common import normalize_keep_alive
-from tllama.helpers.gguf_metadata import read_gguf_metadata, build_model_metadata_payload
+from tllama.helpers.gguf_metadata import read_gguf_metadata, build_model_metadata_payload, read_gguf_show
 from tllama.helpers.model_toml import (
     TomlModelError,
     VirtualModelSpec,
@@ -795,6 +795,12 @@ class ModelManager:
             overrides = {}
             overrides['model_definition'] = definition
             global_runtime = coerce_runtime_overrides(self.config.runtime_overrides)
+            # Same precedence as resolve_worker_config, before per-request
+            # overrides. Zero is automatic fit/trained context, not a known
+            # configured serving limit. n_ctx is per slot, not the total.
+            context = virtual_spec.runtime.get('n_ctx', self.config.context_length)
+            if isinstance(context, int) and not isinstance(context, bool) and context > 0:
+                overrides['serving_context_length'] = int(context)
             overrides["embedding_configured"] = virtual_spec.runtime.get("embedding", global_runtime.get("embedding", False))
             overrides["embedding_pooling_type"] = int(virtual_spec.runtime.get("pooling_type", global_runtime.get("pooling_type", -1)))
             if virtual_spec.template:
@@ -880,6 +886,77 @@ class ModelManager:
         return {'type': spec.model_type, 'artifacts': {
             role: resolve_repo_relative_path(model, self.models_dir, repository=self.repository).relative_to(self.repository.root).as_posix()
             for role, model, source in spec.components if model is not None}}
+
+    async def model_component_files(self, artifacts):
+        """Expand the declared GGUF components for show, using validated order."""
+        def inspect():
+            result = {}
+            for role, relative in artifacts.items():
+                path = resolve_repo_relative_path(relative, self.models_dir, repository=self.repository)
+                try:
+                    files = gguf_files(path, self._read_metadata_for_path, self.models_dir,
+                                       repository=self.repository)
+                except (ValueError, OSError) as exc:
+                    raise TomlModelError(f'{role}: {exc}') from exc
+                result[role] = [file.relative_to(self.repository.root).as_posix() for file in files]
+            return result
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
+
+    async def show_resident_voices(self, model_name, definition, artifact_files):
+        """Report native voices only for a matching, already-loaded definition."""
+        if definition is None or not artifact_files.get('llm'):
+            return None
+        def fingerprints():
+            current = {'toml': self._toml_fingerprint_for_reference(model_name)}
+            if current['toml'] != definition:
+                return None
+            for role, key in (('llm', 'model'), ('mmproj', 'projector')):
+                files = artifact_files.get(role)
+                path = (resolve_repo_relative_path(files[0], self.models_dir, repository=self.repository)
+                        if files else None)
+                current[key] = (build_model_file_fingerprint(path, repository=self.repository)
+                                if path is not None else None)
+            return current
+        try:
+            current = await _settle_owned(asyncio.create_task(asyncio.to_thread(fingerprints)))
+        except (ValueError, OSError):
+            # The definition/artifact may have disappeared while show ran.
+            return None
+        return self._native.resident_voices(model_name, current) if current is not None else None
+
+    async def show_draft_license(self, artifact_files):
+        """Use the already registered draft header, not a network license lookup."""
+        def inspect():
+            path = resolve_repo_relative_path(artifact_files['draft'][0], self.models_dir,
+                                              repository=self.repository)
+            try:
+                return (self._read_metadata_for_path(path).get('metadata_raw') or {}).get('general.license')
+            except Exception as exc:
+                logger.warning('Draft GGUF license inspection failed: %s', exc)
+                return None
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
+
+    async def verbose_show_metadata(self, artifact_files, primary_role):
+        """Read optional show-only data off the event loop, without a worker."""
+        def inspect():
+            result = {}
+            for role, key in ((primary_role, 'model_info'), ('mmproj', 'projector_info')):
+                if role not in artifact_files or (key == 'projector_info' and role == primary_role):
+                    continue
+                paths = [resolve_repo_relative_path(relative, self.models_dir, repository=self.repository)
+                         for relative in artifact_files[role]]
+                try:
+                    metadata, tensors = read_gguf_show(paths, tensors=key == 'model_info')
+                except Exception as exc:
+                    # Preserve the nonverbose metadata fallback. Never report a
+                    # prefix of a failed shard inventory as a complete list.
+                    logger.warning('Verbose GGUF inspection failed for %s: %s', role, exc)
+                    continue
+                result[key] = metadata
+                if key == 'model_info':
+                    result['tensors'] = tensors
+            return result
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
 
     def _model_artifacts(self, spec, target_path, source, *, metadata=None):
         projector = self.resolve_mmproj_path(spec, str(source))

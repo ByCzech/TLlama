@@ -573,3 +573,62 @@ async def test_embedding_cancellation_remains_active_when_transport_consumes_fir
         release.set()
         disconnected.set()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize('path', ['/api/embed', '/v1/embeddings'])
+@pytest.mark.parametrize('global_allow,local,decl,status,warn', [
+    (False, None, '', 400, False),
+    (True, None, '', 200, True),
+    (False, True, '', 200, True),
+    (True, False, '', 400, False),
+    (False, None, 'is_matryoshka=true\n', 200, False),
+    (False, None, 'matryoshka_dimensions=[4]\n', 200, False),
+    (False, None, 'is_matryoshka=true\nmatryoshka_dimensions=[2]\n', 400, False),
+    (False, True, 'is_matryoshka=false\n', 200, True),
+    (False, True, 'matryoshka_dimensions=[2]\n', 200, True),
+    (False, None, 'is_matryoshka=false\n', 400, False),
+])
+async def test_dimension_reduction_policy_and_l2_norm(embeddings, caplog, path, global_allow,
+                                                     local, decl, status, warn):
+    manager, client, name, toml, _ = embeddings
+    manager.config = replace(manager.config, allow_unverified_dimensions=global_allow)
+    if local is not None or decl:
+        toml.write_text(toml.read_text() + '\n[embedding]\n' + decl +
+                        ('' if local is None else f'allow_unverified_dimensions={str(local).lower()}\n'))
+    caplog.clear()
+    response = await client.post(path, json=body(name, path, dimensions=4))
+    assert response.status_code == status, response.text
+    assert ('Unverified embedding dimension reduction' in caplog.text) is warn
+    if status == 400:
+        assert not calls(manager)
+        return
+    result = response.json()
+    vector = result['embeddings'][0] if path == '/api/embed' else result['data'][0]['embedding']
+    full = (await client.post(path, json=body(name, path))).json()
+    full_vector = full['embeddings'][0] if path == '/api/embed' else full['data'][0]['embedding']
+    assert len(vector) == 4 and len(full_vector) == 8
+    assert math.hypot(*vector) == pytest.approx(1)
+    assert vector == pytest.approx([v / math.hypot(*full_vector[:4]) for v in full_vector[:4]])
+    assert all(call['embd_normalize'] == 2 and 'dimensions' not in call for call in calls(manager))
+
+
+async def test_dimension_reduction_batch_base64_and_upper_bound(embeddings, caplog):
+    manager, client, name, toml, _ = embeddings
+    toml.write_text(toml.read_text() + '\n[embedding]\nallow_unverified_dimensions=true\n')
+    path = '/v1/embeddings'
+    too_large = await client.post(path, json=body(name, path, dimensions=9))
+    assert too_large.status_code == 400 and not calls(manager)
+    floating = await client.post(path, json=body(name, path, ['a', 'b'], dimensions=4))
+    encoded = await client.post(path, json=body(name, path, ['a', 'b'], dimensions=4, encoding_format='base64'))
+    assert floating.status_code == encoded.status_code == 200
+    for plain, coded in zip(floating.json()['data'], encoded.json()['data']):
+        assert struct.unpack('<4f', base64.b64decode(coded['embedding'], validate=True)) == pytest.approx(plain['embedding'])
+    assert floating.json()['usage'] == encoded.json()['usage']
+    assert 'Unverified embedding dimension reduction' in caplog.text
+
+
+def test_reduced_zero_norm_is_not_a_valid_embedding():
+    from tllama.native_embeddings import _reduce_vector
+    from tllama.worker import WorkerProtocolError
+    with pytest.raises(WorkerProtocolError, match='zero norm'):
+        _reduce_vector([0.0, 0.0, 1.0, 0.0], 2)

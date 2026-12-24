@@ -10,11 +10,17 @@ Request values override model TOML, then global settings, without writing either
 Load controls use the same immutable generation ownership as TOML changes:
 a changed effective configuration retires the old worker, existing leases drain,
 and new requests acquire the replacement. The same effective settings reuse it.
-Omitting a previously supplied override returns to TOML/environment defaults.
+Omitting a previously supplied override returns to TOML/environment defaults,
+except for an explicit `num_parallel` and any `num_ctx` supplied together
+with it. That pair persists in the resident generation until an explicit
+replacement, model definition change, expiry or unload. A request can still
+override the context for its own launch. A new explicit slot count without a
+context uses the configured model/server context.
 
 | Ollama option | Native setting / behavior | Reload |
 | --- | --- | --- |
-| `num_ctx` | `n_ctx`, `--ctx-size`; 0 uses the trained context | On change |
+| `num_ctx` | `n_ctx` per slot; native `--ctx-size` is the total, 0 selects automatic trained context | On change |
+| `num_parallel` (TLlama extension) | `parallel`, positive integer slot count for text generation | On change, after draining the previous worker |
 | `num_batch` | `n_batch` and `n_ubatch`, matching the Ollama runner | On change |
 | `num_gpu` | -1 selects native auto/fit, 0 forces CPU with offload disabled, positive values set layer count | On change |
 | `main_gpu` | `--main-gpu`; native split-mode semantics apply, not a backend selector | On change |
@@ -42,7 +48,7 @@ A positive GPU count conflicting with explicit `device=none` returns an error.
 An invalid request override does not retire an existing working generation.
 
 Integer and boolean options are validated without coercing strings, fractions or
-booleans into integers. Native int32 limits apply. Batch sizes must be positive;
+booleans into integers. Native int32 limits apply. Batch sizes and slot counts must be positive;
 context/main-GPU indices nonnegative; GPU count at least -1; draft count
 nonnegative; keep/repeat window at least -1. Sampling uses TLlama's existing
 native validation. Errors are HTTP 400 before preload/unload or inference.
@@ -54,13 +60,39 @@ or an explicit request `num_keep`. The matching environment setting is
 `TLLAMA_RUNTIME_CONTEXT_SHIFT=true`. Explicit `num_predict=-2` disables shifting
 for that worker, so native -1 stops at context capacity instead of rejecting -2.
 
-When an explicit `num_keep` is supplied, oversized text generate prompts preserve
-the requested initial prefix (including an automatically added BOS) and recent
-tail. Chat uses the loaded native template and tokenizer, removes complete oldest
-user turns with their assistant/tool exchanges, and retains system messages and
-the latest turn. An oversized latest turn/system returns 400. FIM prompts retain
-their existing nontruncating delimiter/recipe protection. Native shifting during
-generation uses the request's `n_keep` count.
+Input trimming and context shifting during generation are distinct.
+For both `/api/chat` and `/api/generate`, the optional top-level `truncate`
+is a strict boolean:
+
+| `truncate` | Input policy |
+| --- | --- |
+| `true` | Trim an oversized input where the input mode supports it. |
+| `false` | Refuse an oversized input with HTTP 400 before inference, even with `options.num_keep`. |
+| Omitted or `null` | Preserve the existing policy: explicit `num_keep` enables input trimming; otherwise leave input handling to the existing native path. |
+
+The limit is the worker's effective context **per slot**; input must leave room
+for at least one generated token. Oversized text generate prompts preserve the
+requested initial prefix (zero ordinary prefix tokens by default if
+`truncate=true` without `num_keep`), its automatically added BOS and recent
+tail. Explicit truncation also retains a template-supplied initial BOS.
+Chat (including generate adapted to native chat) uses the loaded native template
+and tokenizer, removes complete oldest user turns with their assistant/tool
+exchanges, and retains system messages and the latest turn. An oversized latest
+turn/system returns 400. For requests containing images, use the native
+`/v1/chat/completions/input_tokens` count, including media tokens, when checking
+input size. If that endpoint is unavailable, the explicit checked path returns
+HTTP 501 rather than guessing; malformed counters are worker protocol errors.
+FIM prompts always retain their nontruncating delimiter/recipe protection.
+
+For example, to reject too-long input rather than drop old turns:
+
+```json
+{"model":"local-model","messages":[{"role":"user","content":"Hello"}],"truncate":false}
+```
+
+`truncate` alone never changes launch identity or enables/disables shifting.
+Native shifting during generation still uses the request's `n_keep` count and
+the runtime policy above. Top-level `shift` is not integrated yet.
 
 The pinned native runtime does not support shifting with a projector; explicit
 `num_keep` is rejected for those workers instead of silently ignored. Other

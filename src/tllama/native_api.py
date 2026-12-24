@@ -310,6 +310,39 @@ def openai_response(result, context):
             "usage": result.stats.openai(), **result.stats.extensions()}
 
 
+def _text_completion(result, context, *, usage=False):
+    body = {"id": context.completion_id, "object": "text_completion", "created": context.created,
+            "model": context.model, "choices": [{"index": 0, "text": result.content,
+                                                  "logprobs": None, "finish_reason": result.finish_reason}]}
+    if result.terminal:
+        body.update(result.stats.extensions())
+    if usage:
+        body["usage"] = result.stats.openai()
+    return body
+
+
+def openai_text_response(result, context):
+    return _text_completion(result, context, usage=True)
+
+
+async def openai_text_stream(events, context, *, include_usage=False):
+    try:
+        async for event in events:
+            body = _text_completion(event, context)
+            if include_usage:
+                body["usage"] = None
+            yield "data: " + json.dumps(body, ensure_ascii=False) + "\n\n"
+            if event.terminal:
+                if include_usage:
+                    body = _text_completion(event, context, usage=True)
+                    body["choices"] = []
+                    yield "data: " + json.dumps(body, ensure_ascii=False) + "\n\n"
+                yield "data: [DONE]\n\n"
+    except Exception as exc:
+        error = public_error(exc, api="openai")
+        yield openai_stream_error_frame(error.message, error.status)
+
+
 @dataclass(frozen=True)
 class PublicError:
     status: int

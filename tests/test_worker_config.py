@@ -155,3 +155,31 @@ def test_default_command_uses_a_private_socket_and_explicit_tcp_keeps_loopback()
 def test_socket_paths_must_be_absolute_and_use_the_native_sock_suffix(path):
     with pytest.raises(ValueError, match='socket_file'):
         spec().command(Path('/private/key'), socket_file=path)
+
+
+@pytest.mark.parametrize('count', [1, 2, 4, 6])
+def test_native_context_is_sized_per_slot(count):
+    args = options(spec(parallel=count, n_ctx=4096))
+    assert args[args.index('--parallel') + 1] == str(count)
+    assert args[args.index('--ctx-size') + 1] == str(count * 4096)
+
+
+def test_native_context_auto_preserves_fit_and_scales_cpu_context():
+    common = dict(model=Path('/models/m.gguf'), parallel=4, n_ctx=0, trained_context=4096)
+    fitted = options(WorkerLaunchSpec(device='Vulkan0', fit=True, **common))
+    cpu = options(WorkerLaunchSpec(device='none', fit=False, **common))
+    assert fitted[fitted.index('--ctx-size') + 1] == '0'
+    assert cpu[cpu.index('--ctx-size') + 1] == '16384'
+    with pytest.raises(ValueError, match='Set n_ctx explicitly'):
+        options(spec(parallel=2, n_ctx=0))
+
+
+@pytest.mark.parametrize('count', [0, -1, True, 2.0, '2', 2**31])
+def test_invalid_parallel_count(count):
+    with pytest.raises(ValueError, match='parallel'):
+        spec(parallel=count)
+
+
+def test_total_native_context_must_fit_the_cli():
+    with pytest.raises(ValueError, match='int32 context'):
+        spec(n_ctx=2**30, parallel=2)

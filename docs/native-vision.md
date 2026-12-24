@@ -1,10 +1,12 @@
 # Native vision
 
-Image inference is restored on `/api/chat` and `/v1/chat/completions`, using the
-same native lease, transport and result/stream adapters as text. The Python
+Image inference is available on `/api/chat`, `/api/generate`,
+`/v1/chat/completions`, `/v1/responses` and `/v1/messages`, using the same
+native lease, transport and result/stream adapters as text. The Python
 process validates and maps input; the pinned native worker owns image decoding,
 projector execution and model templates. No Python inference handler or second
-engine is introduced. Images in `/api/generate` remain a separate checkpoint.
+engine is introduced. Generate also accepts configured inline images, but
+not raw mode or an explicit request template override with images.
 
 ## Input and errors
 
@@ -16,9 +18,12 @@ strictly as bare base64: exactly one comma, an image MIME header, base64 encodin
 and a recognizable image signature. A mismatched image label is corrected from
 the bytes. The worker remains the authoritative decoder for actual image data.
 
-Only text and image_url content parts reach chat inference. Remote URLs,
+The internal chat path accepts text and validated image_url parts, plus
+validated input_audio in the OpenAI Chat Completions/Responses adapters.
+Responses and Anthropic Messages have their own public content shapes; see
+[API compatibility](api-compatibility.md). Remote URLs,
 file:// paths, malformed base64, missing URLs and unrecognized signatures return
-HTTP 400 before model admission. Other media types and externally supplied
+HTTP 400 before model admission. Unsupported media types and externally supplied
 media_marker parts are refused rather than forwarded to native media loading.
 No TLlama or worker image fetch is performed for these refused inputs.
 
@@ -53,8 +58,10 @@ probe. Actual inference always checks the selected generation's live capability.
 
 Memory uses the selected native inventory when available; complete projector
 allocations can contribute known totals. A load-log-only source may report just
-a projector tensor summary and must retain partial/null totals. Neither source
-measures physical residency. See [native-memory.md](native-memory.md) and
+a projector tensor summary and must retain partial/null totals. Neither native
+buffer inventory nor log capacity measures physical residency. Separate
+process-level DRM observations may be available in detailed ps. See
+[native-memory.md](native-memory.md) and
 [runtime-audit-070.md](runtime-audit-070.md) for current evidence and fallback
 limits. The Python inference binding has been removed; FIM has its separate
 [text suffix contract](native-fim.md).

@@ -31,7 +31,8 @@ async with manager.acquire_native_model(name, num_ctx=2048, keep_alive="5m") as 
 The lease contains generation number, definition snapshot, resolved configuration
 and worker. Request-local timing/cache/reasoning data remains in native results;
 public result translation is handled by the native API adapters. The manager adds no second
-inference queue: NativeWorker serializes its one-slot transport.
+inference queue. NativeWorker bounds its transport concurrency by its configured
+slot count, and admitted waiters retain their generation leases.
 
 | Event | Behavior |
 |---|---|
@@ -43,6 +44,8 @@ inference queue: NativeWorker serializes its one-slot transport.
 | Explicit unload during load | Cancel the owned load, notify waiters, reap and release capacity |
 | Unload of a used worker | Remove it from selection; already-admitted leases, including slot waiters, finish |
 | Definition/load configuration changes | Retire the old generation and create a new one when capacity permits |
+| Slot count changes | Drain and close the previous generation before launching the new slot configuration; later acquisitions wait for the replacement |
+| Ordinary request after explicit num_parallel | Reuse the resident slot override and any context explicitly paired with it until expiry, unload or definition change |
 | Old lease finishes after reload | Release only its own generation; never close the replacement by model name |
 | Unexpected worker exit | Record the failure, close/reap its generation, do not replay inference |
 | Later independent request after failure | May start a new generation |

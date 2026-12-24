@@ -161,7 +161,7 @@ async def test_real_header_defaults_and_metadata_cache_version_are_used(manager,
     [model] = await manager.list_local_models_with_metadata()
     assert model['digest'] == sha256(path.read_bytes()).hexdigest()
     cache = json.loads(get_metadata_cache_path(manager.metadata_cache_dir,path).read_text())
-    assert SCHEMA_VERSION == 9 and cache['schema_version'] == 9
+    assert SCHEMA_VERSION == 10 and cache['schema_version'] == 10
     assert cache['metadata']['metadata_raw']['llama.rope.freq_base'] == 1000000.0
 
 

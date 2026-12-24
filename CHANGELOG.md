@@ -5,6 +5,40 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 2.0.0
+
+- Add file transcription and speech synthesis, followed by direct inline
+  WAV audio input for Chat Completions and stateless Responses. The native
+  worker supplies actual media token counts and model capabilities. File
+  transcription supports typed SSE with validated completion and cancellation;
+  speech synthesis supports streamed WAV/PCM16 with incremental validation.
+- Separate inference placement from Ollama-compatible memory sizes; display
+  auxiliary host allocations, devices, optional Linux DRM residency and
+  qualified GTT-spill estimates in `ps`. Indefinite residency displays forever.
+- Configure parallel generation slots globally, per model or by request;
+  size context per slot, drain safely on slot changes and expose slot diagnostics.
+- Add OpenAI model retrieval and literal text/FIM Completions; list every
+  component shard in offline show results.
+- Allow reduced embeddings under explicit model declarations or a logged
+  global/per-model override; import verified HF dimension declarations.
+- Add stateless Responses and Anthropic Messages (tools and typed SSE), plus
+  native Messages input-token counting. Support input truncation in Ollama
+  generation/chat and Responses, with model-aware Responses thinking controls.
+- Create model definitions from existing local models or verified GGUF blobs
+  using the Ollama structured subset, with native and Ollama-named parameters
+  persisted in TOML. Support explicit auto offload and prefix retention.
+- Expand `/api/show` with scalar GGUF metadata, verbose arrays and tensors
+  across shards, component licenses, configured per-slot serving context,
+  and predefined voice names from a matching loaded native worker.
+
+- Accept corrective native `b13368-74d45976d0` for generation and embeddings;
+  recommend matching native Debian packages `1.2.0~dev+b13368.3-1` or newer.
+  Previously accepted builds remain supported for those modes. See the
+  [runtime integration record](docs/runtime-audit-120.md) for qualification.
+
+See the [API guide](docs/api-compatibility.md), [features](docs/features.md)
+and [CLI](docs/cli.md) for scope and restrictions.
+
 ## 1.7.0
 
 - Accept native `b13368-e9b506b2f2` for generation and embeddings. The Debian
@@ -49,7 +83,7 @@ are independent of the separately packaged `tllama-server` native runtime.
 - Accept `b12774-c29915854a`, the native `tllama-server` build based on
   llama.cpp 1.1.0. See the [runtime audit](docs/runtime-audit-110.md) for
   exact admission and the reviewed worker protocols.
-- Document the [opt-in Vulkan fusions](docs/inkling2-mini.md#opt-in-vulkan-fusions-on-110)
+- Document the [opt-in Vulkan fusions](docs/inkling2-mini.md#vulkan-profile-and-overrides)
   for Inkling 2 Mini, including fused short-convolution history.
 - Require `gguf` 0.19.0 or newer for reading newer GGUF tensor types, including
   those used by the Inkling 2 Mini Mainline `UD-Q8_K_XL` weights.

@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
-from .routers import openai, ollama
+from .routers import openai, ollama, anthropic
 from tllama.backend import model_manager
 from tllama.daemon_config import current_daemon_config
 from tllama.helpers.cors import split_origin_patterns
@@ -123,6 +123,7 @@ app.add_exception_handler(TomlModelError, toml_model_exception_handler)
 
 
 app.include_router(openai.router)
+app.include_router(anthropic.router)
 app.include_router(ollama.router)
 
 

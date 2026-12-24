@@ -23,8 +23,7 @@ class OllamaGenerationRequest(GenerationRequest):
 
     @model_validator(mode='after')
     def supported_context_controls(self):
-        for name in ('truncate', 'shift'):
-            if getattr(self, name) is not None:
-                raise ValueError(f'Top-level {name} is not integrated; use the documented '
-                                 'num_keep/runtime context policy')
+        if self.shift is not None:
+            raise ValueError('Top-level shift is not integrated; use the documented '
+                             'num_keep/runtime context policy')
         return self

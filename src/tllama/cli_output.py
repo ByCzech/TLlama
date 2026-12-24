@@ -38,26 +38,86 @@ def models_text(data, *, decimal_units=False, show_type=False):
         for m in data['models']])
 
 
-def _processor(model):
-    total, device = model.get('size'), model.get('size_vram')
-    if (type(total) not in {int, float} or type(device) not in {int, float}
-            or not math.isfinite(total) or not math.isfinite(device) or total <= 0 or not 0 <= device <= total):
+def _placement(model, inference, residency):
+    if inference.get('status') != 'known':
+        size, device = model.get('size'), model.get('size_vram')
+        if type(size) is int and type(device) is int and size > 0 and 0 <= device <= size:
+            if device == 0:
+                return '100% CPU'
+            return 'GPU offload, VRAM ?' if device == size else 'CPU/GPU offload, VRAM ?'
         return 'unknown'
-    if device == total:
-        return '100% GPU'
-    if device == 0:
+    total, cpu, accelerator = (inference[key] for key in ('size_bytes', 'cpu_bytes', 'accelerator_bytes'))
+    if (any(type(value) is not int or value < 0 for value in (total, cpu, accelerator))
+            or total == 0 or cpu + accelerator != total):
+        return 'unknown'
+    if not accelerator:
         return '100% CPU'
-    gpu = 100 * device / total
-    return f'{number_text(100 - gpu, 1)}% CPU / {number_text(gpu, 1)}% GPU'
+    observed = residency.get('inference') or {}
+    status = observed.get('status')
+    if status == 'unified' or (inference['devices']
+                               and all(device.get('type') in ('cpu', 'igpu') for device in inference['devices'])):
+        return 'CPU/GPU (UMA)' if cpu else 'GPU (UMA)'
+    spill = observed.get('gtt_spill_bytes')
+    if status not in ('local', 'estimated') or type(spill) is not int or not 0 <= spill <= accelerator:
+        return 'CPU/GPU offload, VRAM ?' if cpu else 'GPU offload, VRAM ?'
+    parts = [(label, value) for label, value in (('CPU', cpu), ('GPU', accelerator - spill), ('GTT', spill)) if value]
+    percentages = '/'.join(f'{number_text(100 * value / total, 0)}%' for _, value in parts)
+    labels = '/'.join(label for label, _ in parts)
+    return f'{"~" if status == "estimated" else ""}{percentages} {labels}'
 
 
-def processes_text(data, *, decimal_units=False):
-    return _table(['NAME', 'ID', 'SIZE', 'PROCESSOR', 'CONTEXT', 'RUNNER', 'EXPIRES'], [
-        [m.get('name') or m.get('model', '-'), _id(m),
-         size_text(m.get('size'), decimal_units=decimal_units), _processor(m),
-         number_text(m['context_length']) if type(m.get('context_length')) is int else 'unknown',
-         m.get('runner') or 'unknown', timestamp_text(m['expires_at']) if m.get('expires_at') else 'pinned']
-        for m in data['models']])
+def _memory_details(inference, residency, *, decimal_units):
+    lines = []
+    for component, size in (inference.get('host_extra_components') or {}).items():
+        lines.append(f'  HOST EXTRA {component}: {size_text(size, decimal_units=decimal_units)}')
+    for adapter in residency.get('devices', []):
+        regions = ', '.join(f'{name} {size_text(size, decimal_units=decimal_units)}'
+                            for name, size in sorted(adapter['resident_bytes'].items()))
+        lines.append(f'  RESIDENCY ({residency["source"]}) {adapter["driver"]} '
+                     f'{adapter.get("pci") or "?"}: {regions}')
+    observed = residency.get('inference') or {}
+    if observed.get('status') == 'estimated':
+        size = size_text(observed['gtt_spill_bytes'], decimal_units=decimal_units)
+        lines.append(f'  GTT SPILL (estimate): {size}')
+    return lines
+
+
+def _expires(model):
+    pinned = model.get('expires_never')
+    if pinned is True or pinned is None and 'expires_at' in model and model['expires_at'] is None:
+        return 'forever'
+    return timestamp_text(model.get('expires_at'))
+
+
+def processes_text(data, *, decimal_units=False, detailed=False):
+    headers = ['SIZE', 'PLACEMENT', 'DEVICE', 'HOST EXTRA', 'CONTEXT', 'RUNNER', 'EXPIRES']
+    blocks = []
+    for model in data['models']:
+        memory = model.get('memory') or {}
+        inference = memory.get('inference') or {}
+        residency = memory.get('residency') or {}
+        devices = ','.join(device.get('name') or device.get('backend') or device['id']
+                           for device in inference.get('devices', []))
+        # Old servers only have the compatibility size. Keep it as a
+        # fallback when the new breakdown is completely absent.
+        size = inference.get('size_bytes') if inference else model.get('size')
+        row = [size_text(size, decimal_units=decimal_units), _placement(model, inference, residency),
+               devices or 'unknown', size_text(inference.get('host_extra_bytes'), decimal_units=decimal_units),
+               number_text(model['context_length']) if type(model.get('context_length')) is int else 'unknown',
+               model.get('runner') or 'unknown',
+               _expires(model)]
+        name = model.get('name') or model.get('model', '-')
+        lines = [f'NAME: {name}  ID: {_id(model)}', _table(headers, [row])]
+        if detailed:
+            slots = model.get('slots')
+            if slots:
+                fields = [number_text(slots[key]) if type(slots.get(key)) is int else 'unknown'
+                          for key in ('effective', 'configured', 'active', 'waiting')]
+                lines.append(f'  SLOTS: {fields[0]} effective / {fields[1]} configured, '
+                             f'{fields[2]} active, {fields[3]} waiting')
+            lines.extend(_memory_details(inference, residency, decimal_units=decimal_units))
+        blocks.append('\n'.join(lines))
+    return '\n\n'.join(blocks) if blocks else _table(['NAME', 'ID', *headers], [])
 
 
 def show_text(model, data, field=None):
@@ -84,8 +144,19 @@ def show_text(model, data, field=None):
             raise ClientError('Server returned invalid model definition details.')
         kind = definition['type']
         extra += [f'Type: {kind}']
-        extra += [f'{role.upper()} path (repository-relative): {path}'
-                  for role, path in definition['artifacts'].items()]
+        files = data.get('artifact_files')
+        if files is not None and (not isinstance(files, dict) or files.keys() != definition['artifacts'].keys()
+                or any(not isinstance(paths, list) or not paths
+                       or any(not isinstance(path, str) or not path for path in paths)
+                       or paths[0] != definition['artifacts'][role] for role, paths in files.items())):
+            raise ClientError('Server returned invalid model artifact files.')
+        for role, path in definition['artifacts'].items():
+            paths = files[role] if files is not None else [path]
+            if len(paths) == 1:
+                extra.append(f'{role.upper()} path (repository-relative): {path}')
+            else:
+                extra.append(f'{role.upper()} paths (repository-relative, {len(paths)} shards):')
+                extra.extend(f'  {part}' for part in paths)
         if kind != 'main':
             capabilities = 'none (helper model)'
             extra += [f'Usage: attach to a main model using its [{kind}].model reference.']

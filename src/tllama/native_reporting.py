@@ -2,8 +2,10 @@
 
 from copy import deepcopy
 
+from tllama.drm_residency import inference_residency
 from tllama.helpers.runner import RUNNER
 from tllama.native_memory import buffer_location
+from tllama.ps_memory import inference_memory
 
 
 def _log_memory_sizes(memory):
@@ -218,7 +220,7 @@ def public_memory(telemetry):
     return memory
 
 
-def ollama_processes(generations, *, detailed=False):
+def ollama_processes(generations, *, detailed=False, residency=None):
     models = []
     for entry in generations:
         metadata = entry['metadata']
@@ -227,6 +229,10 @@ def ollama_processes(generations, *, detailed=False):
             compatibility = ollama_memory_summary(memory)
             size, size_vram = compatibility['size'], compatibility['size_vram']
             memory['ollama_compatibility'] = compatibility
+            memory['inference'] = inference_memory(memory)
+            report = (residency or {}).get(entry['pid'])
+            if report is not None:
+                memory['residency'] = {**report, 'inference': inference_residency(memory['inference'], report)}
         else:
             size, size_vram = entry['memory_sizes']
         family = metadata.get('arch', 'unknown')
@@ -247,5 +253,7 @@ def ollama_processes(generations, *, detailed=False):
         })
         if detailed:
             models[-1].update(generation=entry['generation'], state=entry['state'], pid=entry['pid'],
-                             leases=entry['leases'], retirement_reason=entry['retirement_reason'], memory=memory)
+                             leases=entry['leases'], retirement_reason=entry['retirement_reason'],
+                             expires_never=entry.get('expires_never'), memory=memory,
+                             slots=entry.get('slots'))
     return {'models':models}

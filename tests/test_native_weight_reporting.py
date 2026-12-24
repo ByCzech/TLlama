@@ -76,7 +76,7 @@ def test_mixed_ps_uses_payload_plus_nonweight_costs_and_real_assignment(weights)
         'excluded_nonweight_host_bytes': 0,
     }
     assert memory['buffers'] == before['buffers'] and weights == before
-    assert '6.3% CPU / 93.7% GPU' in processes_text(reported(weights))
+    assert 'CPU/GPU offload, VRAM ?' in processes_text(reported(weights))
     reconcile(result)
 
 
@@ -103,7 +103,7 @@ def test_full_noninput_offload_uses_gpu_payload_and_keeps_tied_output(full, back
     assert result['memory']['ollama_compatibility']['excluded_input_weight_bytes'] == 4
     assert result['memory']['ollama_compatibility']['excluded_nonweight_host_bytes'] == 20
     assert result['memory']['ollama_compatibility']['reason'] == 'full_accelerator_weights'
-    assert '100% GPU' in processes_text(reported(full))
+    assert 'GPU offload, VRAM ?' in processes_text(reported(full))
     reconcile(result)
 
 

@@ -28,9 +28,11 @@ async def test_unintegrated_or_invalid_generation_controls_fail_before_admission
 
 
 @pytest.mark.parametrize('path', ['/api/chat', '/api/generate'])
-@pytest.mark.parametrize('control', ['truncate', 'shift'])
-@pytest.mark.parametrize('value', [False, True, 1, 'false'])
-async def test_top_level_context_flags_do_not_look_like_supported_policy(public, path, control, value):
+@pytest.mark.parametrize('control,value', [
+    ('shift', False), ('shift', True), ('shift', 1), ('shift', 'false'),
+    ('truncate', 1), ('truncate', 'false'),
+])
+async def test_unsupported_shift_and_invalid_context_flags_fail_before_admission(public, path, control, value):
     manager, client, name, _ = public
     response = await client.post(path, json={**request_body(name, path), control: value})
     assert response.status_code == 400 and control in response.text

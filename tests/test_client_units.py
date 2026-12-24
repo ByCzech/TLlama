@@ -53,11 +53,14 @@ def test_decimal_setting_requires_a_boolean(files, value):
 @pytest.mark.parametrize('flags,label', [([], '32.0 GiB'), (['--decimal-units'], '34.4 GB')])
 def test_tables_use_chosen_units_and_preserve_json(cli_server, capsys, command, path, flags, label):
     payload = {'models': [{'name': 'm', 'size': 32 * 1024**3, 'size_vram': 32 * 1024**3}]}
+    table_path = f'{path}?detailed=true' if command == 'ps' else path
     cli_server['responses'][path] = (200, payload)
+    cli_server['responses'][table_path] = (200, payload)
     assert main([command, '--host', cli_server['url'], *flags]) == 0
     assert label in capsys.readouterr().out
     assert main([*flags, command, '--host', cli_server['url'], '--json']) == 0
     assert json.loads(capsys.readouterr().out) == payload
+    assert cli_server['calls'] == [('GET', table_path, None), ('GET', path, None)]
 
 
 def test_config_and_both_cli_overrides_do_not_leak_between_invocations(files, cli_server, capsys):

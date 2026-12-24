@@ -70,7 +70,7 @@ def add_run_options(parser):
     parser.add_argument('--system', help='Session system prompt; does not change the model definition.')
     parser.add_argument('--option', action='append', type=option, default=[], metavar='KEY=VALUE',
                         help='Set a request option before loading; repeatable. VALUE uses JSON syntax, '
-                             'e.g. num_ctx=32768 or temperature=0.7.')
+                             'e.g. num_ctx=32768, num_parallel=2 or temperature=0.7.')
     parser.add_argument('--think', type=think_value, help='true, false, or a server-supported reasoning level.')
     parser.add_argument('--format', type=response_format, help='json or a JSON schema object.')
     parser.add_argument('--keep-alive', help='Server model residence duration, e.g. 5m or 0.')

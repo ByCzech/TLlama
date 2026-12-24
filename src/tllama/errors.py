@@ -53,9 +53,32 @@ OPENAI_ERROR_TYPES = {
 }
 
 
+def is_anthropic_api_path(path: str) -> bool:
+    return path == "/v1/messages" or path.startswith("/v1/messages/")
+
+
+def anthropic_error_type(status_code: int) -> str:
+    if status_code == 529:
+        return "overloaded_error"
+    if status_code == 413:
+        return "request_too_large"
+    if status_code >= 500:
+        return "api_error"
+    return OPENAI_ERROR_TYPES.get(status_code, "invalid_request_error")
+
+
+def anthropic_error_body(status_code: int, message: str) -> dict:
+    return {"type": "error", "error": {"type": anthropic_error_type(status_code), "message": message}}
+
+
+def anthropic_error_response(status_code: int, message: str, headers=None) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=anthropic_error_body(status_code, message),
+                        headers=dict(headers) if headers else None)
+
+
 def is_openai_api_path(path: str) -> bool:
     """Whether a request belongs to the OpenAI-compatible surface."""
-    return path.startswith(OPENAI_API_PREFIX)
+    return path.startswith(OPENAI_API_PREFIX) and not is_anthropic_api_path(path)
 
 
 def is_ollama_api_path(path: str) -> bool:
@@ -214,6 +237,9 @@ async def http_exception_handler(
             getattr(exc, "headers", None),
         )
 
+    if is_anthropic_api_path(request.url.path):
+        return anthropic_error_response(exc.status_code, str(exc.detail), getattr(exc, "headers", None))
+
     if is_openai_api_path(request.url.path):
         return openai_error_response(
             exc.status_code,
@@ -246,6 +272,9 @@ async def toml_model_exception_handler(
     if is_ollama_api_path(request.url.path):
         return ollama_error_response(TOML_MODEL_ERROR_STATUS, message)
 
+    if is_anthropic_api_path(request.url.path):
+        return anthropic_error_response(TOML_MODEL_ERROR_STATUS, message)
+
     if is_openai_api_path(request.url.path):
         return openai_error_response(TOML_MODEL_ERROR_STATUS, message)
 
@@ -268,6 +297,9 @@ async def validation_exception_handler(
             OLLAMA_VALIDATION_STATUS,
             message,
         )
+
+    if is_anthropic_api_path(request.url.path):
+        return anthropic_error_response(400, describe_validation_error(exc))
 
     if is_openai_api_path(request.url.path):
         return openai_error_response(

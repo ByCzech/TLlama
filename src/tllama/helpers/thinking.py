@@ -117,13 +117,19 @@ def openai_effort_values(request):
     return normalize_think(flat), normalize_think(nested)
 
 
-def select_openai_think(request, metadata_info=None):
+def select_openai_think(request, metadata_info=None, *, think_override=None):
     flat, nested = openai_effort_values(request)
     fields_set = request.model_fields_set
     both = 'reasoning' in fields_set and 'reasoning_effort' in fields_set
-    profile = thinking_profile(metadata_info) if both else None
+    override = normalize_think(think_override)
+    profile = thinking_profile(metadata_info) if both or override is not None else None
     selected, source = (nested, 'reasoning.effort') if nested is not None else (flat, 'reasoning_effort')
     if both and _canonical(flat, profile) != _canonical(nested, profile):
         logger.warning('Different reasoning.effort=%r and reasoning_effort=%r for model %r; using %s=%r',
                        nested, flat, request.model, source, selected)
+    if override is not None:
+        if selected is not None and _canonical(override, profile) != _canonical(selected, profile):
+            logger.warning('Different think=%r and %s=%r for model %r; using think=%r',
+                           override, source, selected, request.model, override)
+        return override
     return selected

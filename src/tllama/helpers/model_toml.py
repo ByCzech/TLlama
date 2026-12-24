@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import tomlkit
 import tomlkit.exceptions
 from tllama.helpers.fim import FIM_ORDERS
+from tllama.embedding_contract import dimension_declaration
 from tllama.helpers.repository_files import repository_tempfile
 
 
@@ -63,6 +64,7 @@ class VirtualModelSpec:
     system_prompt: Optional[str] = None
     document: Any = field(default=None, repr=False, compare=False)
     fim_order: str = "auto"
+    embedding: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def model_type(self) -> str:
@@ -209,6 +211,21 @@ def parse_model_toml(text: str, *, source: str = "<toml>") -> VirtualModelSpec:
     if not isinstance(fim_order, str) or fim_order not in FIM_ORDERS:
         raise TomlModelError(f"{source}: [fim] order must be one of {', '.join(sorted(FIM_ORDERS))}")
 
+    embedding_table = document.get("embedding")
+    embedding = {}
+    if embedding_table is not None:
+        _reject_unknown_keys(embedding_table, "embedding",
+                             {"allow_unverified_dimensions", "is_matryoshka", "matryoshka_dimensions"}, source)
+        values = embedding_table.unwrap()
+        try:
+            embedding = dimension_declaration(values)
+            if "allow_unverified_dimensions" in values:
+                if type(values["allow_unverified_dimensions"]) is not bool:
+                    raise ValueError("allow_unverified_dimensions must be a boolean")
+                embedding["allow_unverified_dimensions"] = values["allow_unverified_dimensions"]
+        except ValueError as exc:
+            raise TomlModelError(f"{source}: [embedding] {exc}") from exc
+
     return VirtualModelSpec(
         llm_model=llm_model,
         llm_from=llm_from,
@@ -223,6 +240,7 @@ def parse_model_toml(text: str, *, source: str = "<toml>") -> VirtualModelSpec:
         template=template,
         system_prompt=system_prompt,
         fim_order=str(fim_order),
+        embedding=embedding,
         document=document,
     )
 
@@ -234,7 +252,7 @@ def parse_model_toml(text: str, *, source: str = "<toml>") -> VirtualModelSpec:
 # missing feature. The cost is that a .toml written for a later TLlama is
 # refused by an earlier one, which is the intended outcome.
 _KNOWN_SECTIONS = frozenset({
-    "llm", "mmproj", "draft", "runtime", "sampling", "template", "system", "fim",
+    "llm", "mmproj", "draft", "runtime", "sampling", "template", "system", "fim", "embedding",
 })
 
 # The vocabularies parse_model_toml reads out of the three sections that
@@ -490,6 +508,7 @@ def render_model_toml(
     *,
     metadata: Optional[Dict[str, Any]] = None,
     mmproj_path: Optional[str] = None,
+    embedding_declaration: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Render a new virtual-model .toml naming an existing repo file.
 
@@ -557,6 +576,12 @@ def render_model_toml(
         for key in ("temperature", "top_k", "top_p"):
             if key in recommended:
                 lines.append(_commented(f"{key} = {_render_number(recommended[key])}"))
+
+    declaration = dimension_declaration(embedding_declaration or {})
+    if declaration:
+        lines += ["", "# Explicit embedding capability from the matching HF config.json.", "[embedding]"]
+        for key, value in declaration.items():
+            lines.append(f"{key} = {str(value).lower() if isinstance(value, bool) else value}")
 
     text = "\n".join(lines) + "\n"
 

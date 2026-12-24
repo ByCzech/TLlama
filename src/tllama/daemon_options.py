@@ -12,7 +12,8 @@ OPTIONS = (
     ('runtime-version-policy', 'engine.version_policy', 'TLLAMA_RUNTIME_VERSION_POLICY', 'warn (default) or strict'),
     ('backend-priority', 'engine.backend_priority', 'TLLAMA_BACKEND_PRIORITY', 'Comma-separated backend names; default CUDA,ROCm,SYCL,Vulkan; empty = CPU only'),
     ('device', 'runtime.device', 'TLLAMA_RUNTIME_DEVICE', 'Global native device default; unset = automatic backend priority'),
-    ('context-length', 'runtime.n_ctx', 'TLLAMA_CONTEXT_LENGTH', 'Global context default; 0 (default) = trained maximum'),
+    ('parallel', 'runtime.parallel', 'TLLAMA_RUNTIME_PARALLEL', 'Slots per text generation worker; default 1'),
+    ('context-length', 'runtime.n_ctx', 'TLLAMA_CONTEXT_LENGTH', 'Context per slot; 0 (default) = native fitting or trained context'),
     ('gpu-layers', 'runtime.n_gpu_layers', 'TLLAMA_RUNTIME_N_GPU_LAYERS', 'GPU layer count; -1 = all'),
     ('threads', 'runtime.n_threads', 'TLLAMA_RUNTIME_N_THREADS', 'Evaluation threads; unset = native automatic'),
     ('threads-batch', 'runtime.n_threads_batch', 'TLLAMA_RUNTIME_N_THREADS_BATCH', 'Prompt evaluation threads; unset = native automatic'),
@@ -34,6 +35,7 @@ BOOL_OPTIONS = (
     ('flash-attention', 'runtime.flash_attn', 'TLLAMA_RUNTIME_FLASH_ATTN', 'Global flash attention default; worker default false'),
     ('mmap', 'runtime.use_mmap', 'TLLAMA_RUNTIME_USE_MMAP', 'Global mmap default; worker default true'),
     ('mlock', 'runtime.use_mlock', 'TLLAMA_RUNTIME_USE_MLOCK', 'Global mlock default; worker default false'),
+    ('allow-unverified-dimensions', 'embedding.allow_unverified_dimensions', 'TLLAMA_EMBEDDING_ALLOW_UNVERIFIED_DIMENSIONS', 'Allow unverified embedding dimension reduction; default false'),
     ('memory-compare', 'telemetry.memory_compare', 'TLLAMA_MEMORY_COMPARE', 'Compare memory telemetry; default false'),
     ('ignore-unsupported-runner', 'engine.ignore_unsupported_runner', 'TLLAMA_IGNORE_UNSUPPORTED_RUNNER', 'Ignore unsupported model runner; default false'),
 )

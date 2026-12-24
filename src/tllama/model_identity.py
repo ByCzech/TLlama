@@ -107,6 +107,8 @@ def parameter_changes(spec, metadata, *, adapter_digest=None, draft_metadata=Non
             if adapter_digest:
                 changes['runtime.lora'] = adapter_digest
             continue
+        if key == 'n_gpu_layers' and value == 'auto':
+            value = None
         if key in ('n_threads', 'n_threads_batch') and value <= 0:
             value = -1
         if key == 'seed' and value == 2**32 - 1:
@@ -161,6 +163,9 @@ def parameter_changes(spec, metadata, *, adapter_digest=None, draft_metadata=Non
         changes['template.jinja'] = spec.template
     if spec.fim_order != 'auto':
         changes['fim.order'] = spec.fim_order
+    for key, value in spec.embedding.items():
+        if key != 'allow_unverified_dimensions' or value:
+            changes['embedding.' + key] = value
     for key, value in spec.mmproj_context.items():
         if key in ('image_min_tokens', 'image_max_tokens') and value <= 0:
             value = -1
