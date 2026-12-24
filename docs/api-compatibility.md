@@ -23,7 +23,7 @@ Ollama, OpenAI or the native server. The default listener is
 | POST | `/api/copy` | Copy a definition while sharing weight files |
 | DELETE | `/api/delete` | Retire workers, delete a definition and reclaim its unused managed groups |
 | HEAD, POST | `/api/blobs/{digest}` | Immutable SHA-256-checked GGUF upload staging |
-| POST | `/api/create` | TLlama TOML definition creation and uploaded-file import |
+| POST | `/api/create` | TLlama TOML and uploaded-file import; structured local creation with persistent parameters |
 | GET | `/v1/models` | Registered models in OpenAI list shape |
 | GET | `/v1/models/{model}` | Single registered model, including repository-qualified IDs; 404 for missing models or helpers |
 | POST | `/v1/completions` | Single literal text prompt or FIM, JSON or SSE |

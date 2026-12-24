@@ -2,7 +2,7 @@
 
 `POST /api/show` describes the model definition's default chat configuration.
 It does not describe the last request, a resident worker's live parser, or a
-generate request's template override. It reads definition/header metadata only;
+generate request's template override. Its chat diagnostic fields use definition/header metadata only;
 it does not load weights, start/probe workers, acquire leases or evict models.
 
 For main generation definitions these fields are returned:
@@ -46,6 +46,7 @@ The independent `artifact_files` map lists all ordered GGUF shard paths
 for each registered component. `model_definition.artifacts` still stores the
 first-shard path for compatibility. Both are repository-relative and offline.
 
-New parser/template previews, verbose tensor output and show request overrides
-remain separate contracts. This is offline configuration information, not a
+Verbose metadata and tensor inventories, license identifiers, configured serving
+context and cached resident voice names are documented in the [API guide](api-compatibility.md).
+New parser/template previews and show request overrides remain separate contracts. This is offline configuration information, not a
 runtime/hardware qualification or full Ollama show parity.

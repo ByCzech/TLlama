@@ -47,7 +47,7 @@ tllama show MODEL --modelfile     # original TLlama TOML, verbatim
 tllama show MODEL --parameters
 tllama show MODEL --template
 tllama show MODEL --system
-tllama show MODEL --license       # GGUF license identifier when available
+tllama show MODEL --license       # GGUF component license identifiers when available
 tllama ps
 tllama version                   # client + connected server version
 tllama --host 192.0.2.10:54800 list --json
@@ -200,8 +200,8 @@ The daemon logs start/completion of actual GGUF metadata reads and model SHA-256
 computation, including elapsed time. Cache hits do not produce those messages.
 The first listing can trigger this work; startup does not eagerly index models.
 
-The metadata-cache schema is currently 9 (license metadata was added in
-revision 8 and RoPE defaults for ID comparison in revision 9). The separate
+The metadata-cache schema is currently 10 (complete scalar metadata; verbose
+arrays and tensor inventories are not cached). The separate
 digest-cache schema is 2, requiring stable file fingerprints across hashing.
 A metadata-only schema refresh does not invalidate a valid content digest.
 Existing valid persistent caches survive a daemon restart.

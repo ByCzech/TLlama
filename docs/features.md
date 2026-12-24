@@ -353,8 +353,9 @@ Polling does not load models, refresh TTL or hash weights. See the
 | Audio | Inline WAV input to Chat Completions/Responses; file transcription with typed SSE or complete text and complete or streamed WAV/PCM16 speech responses for capable models |
 | Semantic embeddings | Modern/legacy Ollama and OpenAI routes; text/token inputs, declaration-aware reduced dimensions, float/base64 encoding and inline-image extensions for capable models |
 | Text Decision models | `/v1/systemone` with choice, score and noul questions; Laya, Nimble and Clef have integrated typed contracts |
-| Speculative decoding | Configured embedded/external MTP or DFlash/DFlash2, draft limit per model and measured accepted/drafted statistics |
+| Speculative decoding | Configured embedded/external MTP or DFlash, draft limit per model and measured accepted/drafted statistics |
 | FIM | Literal prefix/suffix with model token metadata and configurable order; protocol support is separate from completion quality |
+| Model management | Local TOML profiles or structured local creation, ordered GGUF shard inspection, verbose tensor inventory and component licenses |
 | Local and remote CLI | Interactive and one-shot use, stdin, model management, JSON output, reasoning display and locale-aware human statistics |
 
 These are useful shared capabilities, not all exclusive to TLlama. Text

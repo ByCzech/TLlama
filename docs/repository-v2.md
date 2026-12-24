@@ -105,7 +105,8 @@ stopped. Preserve TOML comments, backups, file times and hard links; record a
 recoverable migration journal. Move unreferenced weights without registering
 new models. Remap `[llm].model`, `[mmproj].model` and `runtime.lora_path`.
 
-Valid metadata schema 9 and digest schema 2 caches can keep their payloads:
+Valid current metadata schema (10 in TLlama 2.0.0) and digest schema 2
+caches can keep their payloads:
 rewrite the relative `model.path`, rename the path-hashed cache entry and
 preserve its file mtime matching the GGUF. Drop invalid entries individually.
 Changing paths alone does not require a cache schema bump or rehashing.

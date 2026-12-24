@@ -90,18 +90,22 @@ annotations retain the existing permissive schema behavior.
 without a response body. Listing and show do not load inference workers.
 
 `/api/show` includes the current TOML system prompt, the definition's modification
-timestamp, compact metadata for the configured projector, and the GGUF
-`general.license` identifier when present. This identifier is not fetched full
-license text; absent licenses remain empty. License name/link metadata is
-available in `model_info`. TOML edits take effect without rewriting a GGUF cache.
-Header cache schema 9 and independent digest schema 2 are retained in 1.6.0;
-no cache reset or full content rehash is required for this upgrade.
+timestamp, scalar GGUF metadata for the primary and projector artifacts,
+and distinct component license identifiers. With `verbose=true`, it additionally
+exposes GGUF arrays and the primary artifact's ordered tensor inventory across
+all shards. The optional `serving_context_length` gives the explicitly configured
+positive per-slot context, not the model's trained maximum or live allocation.
+Predefined `voices` are returned only from cached native properties of a matching
+ready worker; show does not start or query a worker. See the [API guide](api-compatibility.md)
+for omission rules.
+
+Header cache schema 10 lazily replaces older header entries; independent digest
+schema 2 and envelope 2 remain unchanged. No manual cache reset or full content
+rehash is required for a valid digest cache. Verbose arrays and tensors are not
+persisted. TOML edits take effect without rewriting a GGUF cache.
 `modelfile` remains the original TLlama TOML.
 
 Offline chat diagnostics and qualified thinking controls are described in
-[show-diagnostics.md](show-diagnostics.md). They do not start or interrogate a
-worker; parser identity remains a native-path label rather than a live probe.
-
-This is still compact model information, not full Ollama show parity: verbose
-tensor inventories, arbitrary show-time options and multi-runner manifests
-remain separate work. No new API route is claimed by these metadata additions.
+[show-diagnostics.md](show-diagnostics.md). Parser identity remains a native-path
+label rather than a live probe. Arbitrary show-time options and multi-runner
+manifests remain separate work.
