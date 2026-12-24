@@ -1,3 +1,15 @@
+tllama (2.0.0-1) unstable; urgency=medium
+
+  * Recommend tllama-server 1.2.0~dev+b13368.3-1 or newer for local inference.
+  * Accept native build b13368-74d45976d0 for generation and embeddings.
+  * Add parallel slots, memory placement diagnostics and improved process listing.
+  * Add audio input, transcription and speech synthesis; stateless Responses
+    and Anthropic Messages; controlled embedding dimension reduction.
+  * Extend local model creation and inspection; include python3-python-multipart
+    for the transcription endpoint and updated manual pages.
+
+ -- NemaChybu team APT archive <maintainers@nemachybu.cz>  Thu, 24 Dec 2026 02:56:12 +0100
+
 tllama (1.7.0-1) unstable; urgency=medium
 
   * Recommend tllama-server 1.2.0~dev+b13368.2-2 or newer for local inference.
