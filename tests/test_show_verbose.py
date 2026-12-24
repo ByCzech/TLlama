@@ -112,3 +112,34 @@ def test_show_context_is_explicit_per_slot_not_trained_or_total(show_model, serv
     assert data.get('serving_context_length') == expected
     assert data['model_info']['llama.context_length'] == 4096
     assert not manager.native_snapshot()
+
+
+def test_show_voices_only_for_matching_live_generation(show_model):
+    from types import SimpleNamespace
+    from tllama.helpers.metadata_cache import build_model_file_fingerprint
+    manager, client, main, projector, definition = show_model
+    body = {'model': 'm'}
+    assert 'voices' not in client.post('/api/show', json=body).json()
+    fingerprint = {'toml': manager._toml_fingerprint_for_reference('m'),
+                   'model': build_model_file_fingerprint(main[0], repository=manager.repository),
+                   'projector': build_model_file_fingerprint(projector, repository=manager.repository)}
+    worker = SimpleNamespace(props={'voices': ['female', 'male']}, state='ready',
+                             process=SimpleNamespace(returncode=None))
+    entry = SimpleNamespace(definition=SimpleNamespace(name='m', fingerprint=fingerprint),
+                            worker=worker, loaded=True, retired=False, state='ready')
+    manager._native._entries[1] = entry
+    try:
+        assert client.post('/api/show', json=body).json()['voices'] == ['female', 'male']
+        worker.props['voices'] = ['female', 1]
+        assert 'voices' not in client.post('/api/show', json=body).json()
+        worker.props['voices'] = ['female', 'male']
+        entry.retired = True
+        assert 'voices' not in client.post('/api/show', json=body).json()
+        entry.retired = False
+        worker.process.returncode = 1
+        assert 'voices' not in client.post('/api/show', json=body).json()
+        worker.process.returncode = None
+        definition.write_text(definition.read_text() + '# new revision\n')
+        assert 'voices' not in client.post('/api/show', json=body).json()
+    finally:
+        manager._native._entries.clear()

@@ -27,6 +27,9 @@ are independent of the separately packaged `tllama-server` native runtime.
 - Create model definitions from existing local models or verified GGUF blobs
   using the Ollama structured subset, with native and Ollama-named parameters
   persisted in TOML. Support explicit auto offload and prefix retention.
+- Expand `/api/show` with scalar GGUF metadata, verbose arrays and tensors
+  across shards, component licenses, configured per-slot serving context,
+  and predefined voice names from a matching loaded native worker.
 
 See the [API guide](docs/api-compatibility.md), [features](docs/features.md)
 and [CLI](docs/cli.md) for scope and restrictions. Runtime identity and Debian

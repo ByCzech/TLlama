@@ -614,6 +614,27 @@ class NativeResidency:
                  "effective_context": (e.worker.props or {}).get("default_generation_settings", {}).get("n_ctx") if e.loaded else None,
                  "error": str(e.error) if e.error is not None else None} for e in self._entries.values()]
 
+    def resident_voices(self, name, fingerprint):
+        """Use only the currently admitted worker's native /props evidence.
+
+        This is a read of owned state, not a lease or a readiness probe. A
+        draining or replaced worker must not advertise stale voice names.
+        """
+        for entry in self._entries.values():
+            worker = entry.worker
+            if (entry.definition.name != name or entry.state != 'ready' or entry.retired
+                    or not entry.loaded or worker.state != 'ready'
+                    or worker.process is None or worker.process.returncode is not None):
+                continue
+            stored = entry.definition.fingerprint
+            if not isinstance(stored, Mapping) or any(stored.get(k) != v for k, v in fingerprint.items()):
+                continue
+            voices = (worker.props or {}).get('voices')
+            if (isinstance(voices, list) and voices and
+                    all(isinstance(voice, str) and voice.strip() and '\0' not in voice for voice in voices)):
+                return list(dict.fromkeys(voices))
+        return None
+
     def reporting_snapshot(self, *, detailed=True) -> list[dict]:
         """Copy owned generations without a lease, I/O, or changes to TTL.
 

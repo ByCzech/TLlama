@@ -13,7 +13,7 @@ Ollama, OpenAI or the native server. The default listener is
 | GET | `/health` | Frontend health; not a loaded-model/kernel qualification |
 | GET, HEAD | `/api/version` | Installed TLlama Python distribution version, or `0.0.0-dev` without metadata |
 | GET, HEAD | `/api/tags` | Registered model definitions and offline GGUF details |
-| POST | `/api/show` | Model details, ordered artifact files, original TOML, template, capabilities and license identifier |
+| POST | `/api/show` | Model details, ordered artifact files, original TOML, capabilities, licenses, configured context, optional verbose GGUF metadata and tensor inventory, resident voice names |
 | GET | `/api/ps` | Owned worker generations and memory provenance |
 | POST | `/api/generate` | Raw/rendered text, configured inline images or supported nonempty FIM suffix, full or streamed |
 | POST | `/api/chat` | Chat, thinking, modern tools and configured inline images, full or streamed |
@@ -168,6 +168,14 @@ The optional `serving_context_length` is the positive configured `n_ctx`
 per request/slot, using model TOML over server defaults. This is not the
 trained maximum or measured context of a worker with request overrides.
 Automatic context (`0`) and standalone helpers omit it.
+
+The optional `voices` array comes from native `/props` of a matching,
+ready worker, if the native audio pipeline exposes predefined voice names.
+Show does not start a worker, query its live endpoints, keep it alive, or
+infer a list from a default voice. An unloaded model or unknown voice
+inventory omits the field. Generic offline voice discovery would require
+an additional native metadata contract; native architectures differ in how
+they determine available names.
 
 ## File transcription
 

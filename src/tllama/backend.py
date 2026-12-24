@@ -902,6 +902,28 @@ class ModelManager:
             return result
         return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
 
+    async def show_resident_voices(self, model_name, definition, artifact_files):
+        """Report native voices only for a matching, already-loaded definition."""
+        if definition is None or not artifact_files.get('llm'):
+            return None
+        def fingerprints():
+            current = {'toml': self._toml_fingerprint_for_reference(model_name)}
+            if current['toml'] != definition:
+                return None
+            for role, key in (('llm', 'model'), ('mmproj', 'projector')):
+                files = artifact_files.get(role)
+                path = (resolve_repo_relative_path(files[0], self.models_dir, repository=self.repository)
+                        if files else None)
+                current[key] = (build_model_file_fingerprint(path, repository=self.repository)
+                                if path is not None else None)
+            return current
+        try:
+            current = await _settle_owned(asyncio.create_task(asyncio.to_thread(fingerprints)))
+        except (ValueError, OSError):
+            # The definition/artifact may have disappeared while show ran.
+            return None
+        return self._native.resident_voices(model_name, current) if current is not None else None
+
     async def show_draft_license(self, artifact_files):
         """Use the already registered draft header, not a network license lookup."""
         def inspect():

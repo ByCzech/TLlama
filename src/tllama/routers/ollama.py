@@ -188,6 +188,9 @@ async def show_model_info(request: ShowRequest):
         definition['mtime_ns'] / 1_000_000_000, timezone.utc).isoformat()}
         if definition is not None else {})
 
+    voices = (await model_manager.show_resident_voices(model_name, definition, artifact_files)
+              if not helper and artifact_files.get('llm') else None)
+
     license_values = [(metadata_info.get('metadata_raw') or {}).get('general.license'),
                       (metadata_info.get('projector_info') or {}).get('general.license')]
     if not helper and artifact_files.get('draft'):
@@ -219,6 +222,7 @@ async def show_model_info(request: ShowRequest):
         **verbose_metadata,
         **({"serving_context_length": metadata_info["serving_context_length"]}
            if not helper and "serving_context_length" in metadata_info else {}),
+        **({"voices": voices} if voices else {}),
         "capabilities": capabilities,
         "model_definition": definition_info,
         "artifact_files": artifact_files,
