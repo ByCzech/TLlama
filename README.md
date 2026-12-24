@@ -117,11 +117,15 @@ and adds request reasoning budgets and worker argument configuration.
 See the [changelog](CHANGELOG.md#170) and the
 [runtime integration record](docs/runtime-audit-120.md).
 
-The 2.0.0 development series adds richer process diagnostics, configurable
-parallel slots, declaration-aware embeddings and new public API adapters.
-See the [development changelog](CHANGELOG.md#200-in-development) for scope.
+Version 2.0.0 adds richer placement and memory diagnostics, configurable
+parallel slots, declaration-aware embeddings, audio input/output, stateless
+Responses and Anthropic Messages, and richer local model management and
+inspection. It accepts corrective native runtime `b13368-74d45976d0` for
+generation and embeddings. See the [changelog](CHANGELOG.md#200) for scope.
 
-Upgrading from 1.4.1 or later to 1.7.0 needs no repository conversion or cache reset. Older
+Upgrading from 1.4.1 or later to 2.0.0 needs no repository conversion or manual
+cache reset. Header-cache schema 10 is refreshed lazily; valid content digests
+remain reusable. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)
 with all writers stopped. See the [changelog](CHANGELOG.md) for migration,
 coordination requirements and other release changes.

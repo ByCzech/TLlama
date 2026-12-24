@@ -5,7 +5,7 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
-## 2.0.0 (in development)
+## 2.0.0
 
 - Add file transcription and speech synthesis, followed by direct inline
   WAV audio input for Chat Completions and stateless Responses. The native
@@ -31,9 +31,13 @@ are independent of the separately packaged `tllama-server` native runtime.
   across shards, component licenses, configured per-slot serving context,
   and predefined voice names from a matching loaded native worker.
 
+- Accept corrective native `b13368-74d45976d0` for generation and embeddings;
+  recommend matching native Debian packages `1.2.0~dev+b13368.3-1` or newer.
+  Previously accepted builds remain supported for those modes. See the
+  [runtime integration record](docs/runtime-audit-120.md) for qualification.
+
 See the [API guide](docs/api-compatibility.md), [features](docs/features.md)
-and [CLI](docs/cli.md) for scope and restrictions. Runtime identity and Debian
-release metadata are finalized separately at release time.
+and [CLI](docs/cli.md) for scope and restrictions.
 
 ## 1.7.0
 
