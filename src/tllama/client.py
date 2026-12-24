@@ -299,27 +299,44 @@ class TLlamaClient:
                 or spec.draft_from is not None or (uploads is not None and 'draft' in uploads)):
             await self.require_repository_helpers()
 
-    async def create(self, model, definition, *, uploads=None, force=False):
+    async def create(self, model, definition, *, uploads=None, force=False, parameters=None):
         await self._require_create_support(definition, uploads)
+        payload = {'model': model, 'definition': definition, 'uploads': uploads or {}, 'force': force}
+        if parameters:
+            payload['parameters'] = parameters
         try:
             data = await self._request('POST', 'api/create', wait_for_server_work=True,
-                                       json={'model': model, 'definition': definition,
-                                             'uploads': uploads or {}, 'force': force})
+                                       json=payload)
             if data.get('status') != 'success':
                 raise ClientError('Server did not confirm definition creation.')
         except ClientError as exc:
             raise ClientError(with_contract_hint(exc, CREATE_HINT)) from None
         return data
 
-    async def check_create(self, model, definition, *, force=False):
+    async def check_create(self, model, definition, *, force=False, parameters=None):
         await self._require_create_support(definition)
+        payload = {'model': model, 'definition': definition, 'force': force, 'dry_run': True}
+        if parameters:
+            payload['parameters'] = parameters
         try:
             data = await self._request('POST', 'api/create', wait_for_server_work=True,
-                                       json={'model': model, 'definition': definition, 'force': force, 'dry_run': True})
+                                       json=payload)
             if data.get('status') != 'ready':
                 raise ClientError('Server did not confirm definition preflight.')
         except ClientError as exc:
             raise ClientError(with_contract_hint(exc, CREATE_HINT)) from None
+
+    async def create_from_model(self, model, source, *, parameters=None, force=False):
+        payload = {'model': model, 'from': source, 'stream': False, 'force': force}
+        if parameters:
+            payload['parameters'] = parameters
+        try:
+            data = await self._request('POST', 'api/create', wait_for_server_work=True, json=payload)
+            if data.get('status') != 'success':
+                raise ClientError('Server did not confirm definition creation.')
+        except ClientError as exc:
+            raise ClientError(with_contract_hint(exc, CREATE_HINT)) from None
+        return data
 
     async def embed(self, model, text, *, options=None, keep_alive=None):
         payload = {'model': model, 'input': text}

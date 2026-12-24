@@ -458,7 +458,8 @@ The baselines below apply only where nothing else does. On a model whose GGUF re
 | `mirostat_eta` | `0.1` | |
 | `seed` | unset | |
 | `logit_bias` | unset | Table of token id to bias, e.g. `{ "128009" = -100.0 }`. Keys are token ids; no request field carries this, so it is settable only here |
-| `max_tokens` | unset | Ollama's client options spell this `num_predict` |
+| `max_tokens` | unset | Ollama's client options spell this `num_predict`; explicit model zero passes native zero, negative means unbounded |
+| `n_keep` | unset | Preserve initial tokens; -1 preserves the prompt; context shifting is controlled independently by `runtime.context_shift`. An explicit request `num_keep` overrides this value |
 | `stop` | none | Array of strings |
 
 `tfs_z` is refused even for `1.0`; it has no supported native equivalent.

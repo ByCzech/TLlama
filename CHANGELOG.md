@@ -24,6 +24,9 @@ are independent of the separately packaged `tllama-server` native runtime.
 - Add stateless Responses and Anthropic Messages (tools and typed SSE), plus
   native Messages input-token counting. Support input truncation in Ollama
   generation/chat and Responses, with model-aware Responses thinking controls.
+- Create model definitions from existing local models or verified GGUF blobs
+  using the Ollama structured subset, with native and Ollama-named parameters
+  persisted in TOML. Support explicit auto offload and prefix retention.
 
 See the [API guide](docs/api-compatibility.md), [features](docs/features.md)
 and [CLI](docs/cli.md) for scope and restrictions. Runtime identity and Debian

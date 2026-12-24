@@ -105,9 +105,11 @@ Staging a blob does not register a model. The subsequent TOML definition and
 ordered uploads map must match complete GGUF groups, including required
 projector/draft files. Prefer `tllama create --file model.toml` for that workflow;
 see [model management compatibility](model-management-compatibility.md) and
-[CLI import/upload rules](cli.md). Direct create uses TLlama `definition` and
-`uploads`, not an Ollama Modelfile or registry create request. The current
-sections remain `[llm]`, `[mmproj]` and `[draft]`.
+[CLI import/upload rules](cli.md). Ollama SDK create can also derive an existing
+local model or register verified GGUF files using the structured subset.
+Use a plain `parameters` dictionary for TLlama runtime/sampling extensions;
+use raw HTTP where the installed SDK lacks a field. The daemon does not
+parse Modelfile text or import Ollama registry manifests.
 
 ## OpenAI clients and scope
 

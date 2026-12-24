@@ -702,7 +702,16 @@ Use `--file PATH` (or `-f PATH`) to select the client-side TOML definition.
 tllama create MODEL -f model.toml
 tllama create MODEL -f model.toml --force
 tllama create MODEL -f model.toml --json
+tllama create MODEL -f model.toml --parameter num_ctx=32768
+tllama create CUSTOM --from MODEL --parameter temperature=0.3 --parameter 'type_kv="q8_0"'
 ```
+
+Choose either `--file` or `--from MODEL` (an existing daemon model). Repeat
+`--parameter KEY=VALUE` (alias `--option`) to persist explicit settings. Values
+use JSON syntax, as with `run --option`, but create writes the resulting
+settings into the new model TOML. Both native names and Ollama aliases are
+accepted; [mapping and precedence](model-management-compatibility.md#create-parameter-translation).
+`--from` shares the existing weights without any client file upload.
 
 The file is **TLlama TOML**, read on the client. For a definition that refers to
 existing server repository files, create only writes the TOML:
@@ -751,7 +760,7 @@ after a late conflict/failure; they are not deleted behind other definitions.
 There is no automatic retry, model load, conversion or quantization.
 
 The native TLlama `POST /api/create` JSON contract is model, definition (TOML
-text), optional force and uploads. uploads maps llm/mmproj/draft to ordered arrays
+text), optional force, parameters and uploads. uploads maps llm/mmproj/draft to ordered arrays
 of `{ "digest": "sha256:HEX", "filename": "original.gguf" }`, exactly for
 sections containing from. Upload every referenced digest through the blob API
 first. With no from, omit uploads. Success is `{ "status": "success", "model":
@@ -759,8 +768,8 @@ first. With no from, omit uploads. Success is `{ "status": "success", "model":
 preflight and returns status ready; it does not inspect pending local sources
 or publish anything. The definition limit is 2 MiB of UTF-8 text.
 
-This create contract does not parse Ollama Modelfile or accept Ollama's full
-structured create schema. Unsupported fields fail explicitly. Save/load of
+The daemon also accepts the documented subset of Ollama structured create.
+Modelfile text and unsupported fields fail explicitly. Save/load of
 REPL conversations remains separate work.
 See [model-management-compatibility.md](model-management-compatibility.md) for
 payload examples, source conventions and errors with other clients/daemons.

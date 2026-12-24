@@ -342,8 +342,9 @@ string) to an extensionless reference. For a split GGUF, give the first shard;
 all declared siblings are downloaded and the common basename is registered.
 It is not an Ollama registry tag or a Hugging Face browser URL. See
 [model-repositories.md](model-repositories.md) for storage and permissions.
-`/api/create` accepts TLlama TOML plus its explicit upload map; it does not parse
-Ollama Modelfiles or the full Ollama structured create schema. Copy/import,
+`/api/create` accepts TLlama TOML plus its explicit upload map, and a subset
+of Ollama structured create for local definitions and verified GGUF blobs.
+Both support persistent parameters; raw Modelfile text is not parsed. Copy/import,
 conflict, staging and deletion contracts are in [cli.md](cli.md).
 See [model-management-compatibility.md](model-management-compatibility.md) for
 request examples, response/error shapes and both client/daemon directions.

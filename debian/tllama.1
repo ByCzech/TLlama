@@ -76,12 +76,17 @@ server support. Use
 .B --force
 to replace an existing destination definition.
 .TP
-.B create MODEL -f FILE
-Create a model from a TOML definition. Use
+.B create MODEL (-f FILE | --from MODEL)
+Create a model from a TOML definition or derive an existing daemon model. Use
 .B --file
 or
 .B -f
-to select the definition and
+to select the definition, or
+.B --from
+to share an existing model. Repeat
+.B --parameter KEY=VALUE
+(alias --option) to persist native or Ollama-named settings in model TOML; VALUE
+uses JSON syntax. Use
 .B --force
 to replace an existing definition. Referenced client input files use the
 client working directory unless their paths are absolute.

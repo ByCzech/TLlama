@@ -67,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
         ('stop', [], 'Request unload after active inference leases drain.'),
         ('run', [], 'Run a model with a prompt, stdin, or an interactive session.'),
         ('cp', [], 'Copy a model definition; share existing weight files.'),
-        ('create', [], 'Create a model from TOML; upload from files into server Local.'),
+        ('create', [], 'Create a model from TOML or an existing local model.'),
     ]:
         command = commands.add_parser(name, aliases=aliases, help=help_text)
         _client_options(command)
@@ -80,7 +80,12 @@ def build_parser() -> argparse.ArgumentParser:
                                  help='List only definitions of the requested type.')
         elif name == 'create':
             command.add_argument('model')
-            command.add_argument('--file', '-f', required=True, help='Client-side TOML definition path.')
+            source = command.add_mutually_exclusive_group(required=True)
+            source.add_argument('--file', '-f', help='Client-side TOML definition path.')
+            source.add_argument('--from', dest='source_model', metavar='MODEL', help='Existing model on the daemon.')
+            from tllama.cli_run import option
+            command.add_argument('--parameter', '--option', action='append', type=option, default=[],
+                                 metavar='KEY=VALUE', help='Persist a model parameter (JSON value; repeatable).')
             command.add_argument('--force', action='store_true', help='Replace an existing definition; never replace weights.')
         elif name == 'ps':
             command.add_argument('--detailed', action='store_true', help='Show detailed memory and worker diagnostics.')
@@ -167,9 +172,14 @@ async def _execute(args):
             print(json.dumps(data, ensure_ascii=False) if as_json else f'copied: {args.source} -> {args.destination}')
             return 0
         if args.operation == 'create':
-            from tllama.client_import import create_from_file
-            data = await create_from_file(client, args.model, args.file, force=args.force, as_json=as_json,
-                                          decimal_units=args.decimal_units)
+            parameters = dict(args.parameter)
+            if args.source_model is not None:
+                data = await client.create_from_model(args.model, args.source_model, force=args.force,
+                                                      parameters=parameters)
+            else:
+                from tllama.client_import import create_from_file
+                data = await create_from_file(client, args.model, args.file, force=args.force, as_json=as_json,
+                                              decimal_units=args.decimal_units, parameters=parameters)
             _report_cleanup(data)
             print(json.dumps(data, ensure_ascii=False) if as_json else f'created: {args.model}')
             notifier.notify('create_finished')

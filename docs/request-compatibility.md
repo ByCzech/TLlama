@@ -2,8 +2,9 @@
 
 ## Model creation and download
 
-`/api/create` requires TLlama TOML `definition` and optional `uploads`, not an
-Ollama structured create request or Modelfile. `/api/pull` resolves a Hugging
+`/api/create` accepts native TOML `definition` and optional `uploads`, or the
+supported Ollama structured create subset. Both can persist `parameters`; raw
+Modelfile text is not accepted. `/api/pull` resolves a Hugging
 Face GGUF file reference, not an Ollama registry tag or browser URL. Invalid
 create bodies/references return HTTP 400 with a string `error` and actionable
 contract guidance. Existing create 409 conflicts and missing-file 404 responses

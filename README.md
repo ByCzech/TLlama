@@ -344,8 +344,9 @@ structured output and caller-executed function tools.
 Anthropic-compatible `/v1/messages` and `/v1/messages/count_tokens` use the
 same generation workers; see the [supported subset](docs/api-compatibility.md).
 Full Ollama parity and server-side Responses conversation state remain
-separate work. The CLI already supports explicit local REPL conversation saves. Native TOML create is not an Ollama
-Modelfile parser or a full implementation of Ollama's structured create body.
+separate work. The CLI already supports explicit local REPL conversation saves. Create supports
+native TOML, local model derivation and a verified-GGUF subset of Ollama structured
+create with persistent native or Ollama-named parameters; it does not parse Modelfiles.
 
 Third-party clients can use:
 

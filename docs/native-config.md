@@ -168,6 +168,9 @@ fit = false
 This emits `--n-gpu-layers all --fit off` for GPU attempts. `fit = false`
 alone also selects all layers when no count was configured. Existing model
 `n_gpu_layers = -1` without a fit override continues to mean all/off.
+Explicit `n_gpu_layers = "auto"` clears an inherited layer count and selects
+native automatic placement, respecting the configured fit policy. The integer
+-1 remains the distinct all-layers setting.
 Full offload still permits intentional host input/output/staging buffers.
 If it cannot fit, an OOM is not treated as an acceleration initialization
 failure and does not trigger automatic CPU fallback.

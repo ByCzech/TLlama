@@ -133,3 +133,34 @@ async def test_external_draft_attachment_uses_its_kind(api, manager, base, tmp_p
     model = spec(manager, 'with-draft')
     assert model.runtime == {'spec_type': 'draft-mtp', 'draft_n_max': 4}
     assert (manager.models_dir / model.draft_model).read_bytes() == path.read_bytes()
+
+
+async def test_client_create_from_model_and_file_parameter_preflight(api, manager, base, tmp_path):
+    from tllama.client import TLlamaClient, ClientError
+    from tllama.client_import import create_from_file
+    definition = tmp_path / 'base.toml'
+    definition.write_text((manager.local_models_dir / 'base.toml').read_text())
+    async with TLlamaClient('http://test', transport=httpx.ASGITransport(app=app)) as client:
+        await client.create_from_model('alias', 'base', parameters={'num_ctx': 16384})
+        await create_from_file(client, 'file', definition, as_json=True, parameters={'runtime.n_ctx': 8192})
+        with pytest.raises(ClientError, match='Unknown create parameter'):
+            await create_from_file(client, 'broken', definition, as_json=True, parameters={'typo': 1})
+    assert spec(manager, 'alias').runtime == {'n_ctx': 16384}
+    assert spec(manager, 'file').runtime == {'n_ctx': 8192}
+    assert not (manager.local_models_dir / 'broken.toml').exists()
+
+
+def test_create_cli_from_parameters(monkeypatch, capsys):
+    from tllama.cli import main
+    from tllama.client import TLlamaClient
+
+    async def create(self, model, source, *, parameters, force):
+        assert (model, source, force) == ('test', 'base', True)
+        assert parameters == {'num_ctx': 2048, 'type_kv': 'q8_0', 'runtime.seed': 2}
+        return {'status': 'success'}
+    monkeypatch.setattr(TLlamaClient, 'create_from_model', create)
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setenv("no_proxy", "*")
+    assert main(['create', 'test', '--from', 'base', '--force', '--parameter', 'num_ctx=2048',
+                 '--option', 'type_kv="q8_0"', '--parameter', 'runtime.seed=2']) == 0
+    assert 'created: test' in capsys.readouterr().out
