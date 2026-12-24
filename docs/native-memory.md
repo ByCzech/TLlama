@@ -20,8 +20,13 @@ inference allocation sizes. It groups DRM clients by adapter and deduplicates
 FDs with the same client ID. Its raw region values include deliberate GTT
 allocations. An estimated GTT spill requires one unambiguous discrete
 accelerator, matching AMD VRAM deficit and GTT excess, and agreement within
-1% between requested VRAM and inference bytes. These process-level counters
-do not identify individual inference tensors. UMA and unknown measurements
+1% between requested VRAM and inference bytes. A zero-spill AMD observation
+may also establish local residency with intentional GTT allocations: every
+client's VRAM residency covers requested VRAM, its GTT residency does not
+exceed requested GTT, and resident VRAM covers the accelerator inference
+bytes within the same 1% tolerance, with no other observed nonlocal memory.
+Incomplete or contradictory counters leave placement unknown. These process-level
+counters do not identify individual inference tensors. UMA and unknown measurements
 have their own labels in the client. Residency is omitted from compact ps.
 
 ## Ollama-compatible process summary

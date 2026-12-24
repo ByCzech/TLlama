@@ -123,7 +123,11 @@ Responses and Anthropic Messages, and richer local model management and
 inspection. It accepts corrective native runtime `b13368-74d45976d0` for
 generation and embeddings. See the [changelog](CHANGELOG.md#200) for scope.
 
-Upgrading from 1.4.1 or later to 2.0.0 needs no repository conversion or manual
+Version 2.0.1 corrects local GPU placement reporting on Linux AMD GPUs
+with intentional GTT allocations; the native runtime is unchanged.
+See the [changelog](CHANGELOG.md#201).
+
+Upgrading from 1.4.1 or later to 2.0.1 needs no repository conversion or manual
 cache reset. Header-cache schema 10 is refreshed lazily; valid content digests
 remain reusable. Older
 unconverted repositories require the explicit [offline conversion](tools/README.md)

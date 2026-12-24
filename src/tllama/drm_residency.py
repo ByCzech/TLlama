@@ -117,14 +117,22 @@ def inference_residency(inference, report):
                         if region in {'gtt', 'system', 'memory', 'cpu', 'stolen'}}
     # Model payload and kernel accounting have different units of allocation.
     # Use their agreement within 1% only as a guard for process-level estimates.
-    if nonlocal_regions and not any(nonlocal_regions.values()) and size <= vram <= size + size // 100:
+    local_vram = size <= vram <= size + size // 100
+    if nonlocal_regions and not any(nonlocal_regions.values()) and local_vram:
         return {'status': 'local', 'gtt_spill_bytes': 0}
     if adapter['driver'] == 'amdgpu':
         estimate = _amd_spill(adapter['clients'])
         if estimate is not None:
             spill, requested = estimate
-            if 0 < spill <= size and abs(requested - size) <= size // 100:
-                return {'status': 'estimated', 'gtt_spill_bytes': spill}
+            if abs(requested - size) <= size // 100:
+                if 0 < spill <= size:
+                    return {'status': 'estimated', 'gtt_spill_bytes': spill}
+                # Zero spill means every client's requested VRAM is resident
+                # and its GTT residency does not exceed requested GTT. Allow
+                # deliberate GTT allocations, not unexplained host residency.
+                if (spill == 0 and local_vram
+                        and not any(value for region, value in nonlocal_regions.items() if region != 'gtt')):
+                    return {'status': 'local', 'gtt_spill_bytes': 0}
     return unknown
 
 
