@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gguf
+import math
 from tllama.helpers.fim import read_fim_metadata
 from typing import Any, Dict, Iterable, Mapping
 from enum import IntEnum
@@ -277,16 +278,66 @@ def _build_metadata_key_set(reader: Any) -> tuple[str, ...]:
     return tuple(sorted(keys))
 
 
+def _public_fields(reader, *, verbose=False):
+    """JSON-compatible GGUF KV values, preserving their declared types.
+
+    Reader-created bookkeeping fields are not GGUF KV pairs. Arrays are only
+    materialized for explicit show requests, never in the persistent cache.
+    gguf-py flattens nested arrays; do not misrepresent those as flat arrays.
+    """
+    result = {}
+    for key, field in reader.fields.items():
+        types = field.types
+        if not types or key in ('GGUF.version', 'GGUF.tensor_count', 'GGUF.kv_count'):
+            continue
+        array = types[0] == gguf.GGUFValueType.ARRAY
+        if array and (not verbose or types.count(gguf.GGUFValueType.ARRAY) > 1):
+            continue
+        def value(part):
+            if types[-1] == gguf.GGUFValueType.STRING:
+                return _decode_bytes(part.tobytes())
+            item = part.item()
+            return None if isinstance(item, float) and not math.isfinite(item) else item
+        if array:
+            result[key] = [value(field.parts[i]) for i in field.data]
+        else:
+            result[key] = value(field.parts[field.data[0]])
+    return result
+
+
+def read_gguf_show(paths, *, tensors=False):
+    """Read the first header's full KV inventory and all ordered tensor headers.
+
+    GGUFReader maps the file; accessing tensor descriptors does not read or
+    allocate tensor payloads. Do not retain the mapping or vocabulary arrays.
+    """
+    metadata = {}
+    inventory = []
+    for index, path in enumerate(paths):
+        if index and not tensors:
+            break
+        reader = gguf.GGUFReader(str(path))
+        if index == 0:
+            metadata = _public_fields(reader, verbose=True)
+        if tensors:
+            inventory.extend({'name': tensor.name, 'type': tensor.tensor_type.name,
+                              'shape': [int(dim) for dim in tensor.shape]}
+                             for tensor in reader.tensors)
+        del reader
+    return metadata, inventory
+
+
 def read_gguf_metadata(model_path: str) -> Dict[str, Any]:
     """
     Read TLlama-relevant GGUF metadata without initializing llama.cpp inference.
 
-    Return a small whitelist plus a compact FIM inventory from the vocabulary.
+    Return scalar metadata plus a compact FIM inventory from the vocabulary.
     Never return large tokenizer arrays such as tokens, token types or merges.
     """
     reader = gguf.GGUFReader(model_path)
     keys = _build_metadata_key_set(reader)
     metadata = _read_selected_fields(reader, keys)
+    metadata.update(_public_fields(reader))
     vocab = reader.fields.get("tokenizer.ggml.tokens")
     metadata["embedding"] = {"vocab_size": len(vocab.data)} if vocab is not None else {}
     metadata["fim"] = read_fim_metadata(reader)

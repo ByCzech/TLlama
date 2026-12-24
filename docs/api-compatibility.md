@@ -150,6 +150,17 @@ load/probe workers. These describe default chat configuration, not an active
 request; unknown templates stay empty rather than using a synthetic placeholder.
 See [show-diagnostics.md](show-diagnostics.md) for provenance and omissions.
 
+For `/api/show`, the default `model_info` and `projector_info` expose scalar
+GGUF metadata. `{"model":"MODEL","verbose":true}` also returns the GGUF
+arrays (including tokenizer vocabulary) and `tensors` for the primary
+artifact across all its shards in order. Each tensor has `name`, `type`,
+and `shape` in GGUF dimension order. A standalone helper reports its own
+tensors; an attached projector has a separate `projector_info` object.
+Verbose data is not persisted in the metadata cache; an unreadable tensor
+inventory is omitted rather than returned partially. Nonfinite numeric
+values are represented by null, and nested arrays that gguf-py cannot
+represent faithfully are omitted. No model is loaded for this inspection.
+
 ## File transcription
 
 ```bash

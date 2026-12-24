@@ -19,7 +19,7 @@ from typing import Dict, Optional, Any, List, Mapping
 from tllama.config import BackendConfig, ConfigError
 from tllama.daemon_config import current_daemon_config, load_daemon_config
 from tllama.helpers.common import normalize_keep_alive
-from tllama.helpers.gguf_metadata import read_gguf_metadata, build_model_metadata_payload
+from tllama.helpers.gguf_metadata import read_gguf_metadata, build_model_metadata_payload, read_gguf_show
 from tllama.helpers.model_toml import (
     TomlModelError,
     VirtualModelSpec,
@@ -893,6 +893,28 @@ class ModelManager:
                 except (ValueError, OSError) as exc:
                     raise TomlModelError(f'{role}: {exc}') from exc
                 result[role] = [file.relative_to(self.repository.root).as_posix() for file in files]
+            return result
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
+
+    async def verbose_show_metadata(self, artifact_files, primary_role):
+        """Read optional show-only data off the event loop, without a worker."""
+        def inspect():
+            result = {}
+            for role, key in ((primary_role, 'model_info'), ('mmproj', 'projector_info')):
+                if role not in artifact_files or (key == 'projector_info' and role == primary_role):
+                    continue
+                paths = [resolve_repo_relative_path(relative, self.models_dir, repository=self.repository)
+                         for relative in artifact_files[role]]
+                try:
+                    metadata, tensors = read_gguf_show(paths, tensors=key == 'model_info')
+                except Exception as exc:
+                    # Preserve the nonverbose metadata fallback. Never report a
+                    # prefix of a failed shard inventory as a complete list.
+                    logger.warning('Verbose GGUF inspection failed for %s: %s', role, exc)
+                    continue
+                result[key] = metadata
+                if key == 'model_info':
+                    result['tensors'] = tensors
             return result
         return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
 

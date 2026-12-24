@@ -17,6 +17,7 @@ class DeleteRequest(ModelReferenceRequest):
 
 class ShowRequest(ModelReferenceRequest):
     runner: StrictStr | None = None
+    verbose: StrictBool | None = False
 
 
 class PullRequest(ModelReferenceRequest):

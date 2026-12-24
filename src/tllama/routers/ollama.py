@@ -164,6 +164,9 @@ async def show_model_info(request: ShowRequest):
     diagnostics = (chat_diagnostics(metadata_info) if not helper
                    and metadata_info.get('embedding_configured') is not True
                    and not has_decision_head(metadata_info) else {})
+    verbose_metadata = (await model_manager.verbose_show_metadata(
+        artifact_files, definition_info['type'] if helper else 'llm')
+        if request.verbose and artifact_files else {})
     # Ollama's own `show --modelfile` hands back the definition a model
     # was built from, and the workflow that makes it worth having is
     # fetching it, editing it and putting it back. So this is the .toml
@@ -203,16 +206,10 @@ async def show_model_info(request: ShowRequest):
             "quantization_level": metadata_info.get("bits", "unknown"),
             "runner": RUNNER,
         },
-        # The official Ollama client's ShowResponse declares this field
-        # Optional but without a pydantic default, which in practice makes
-        # it required on the wire: a response missing the key fails
-        # validation before the client ever looks at what's in it. Real
-        # Ollama fills it with the model's raw GGUF key/value metadata;
-        # metadata_raw is the same style of data, only over a narrower,
-        # whitelisted set of keys, since that is what TLlama currently
-        # reads from a GGUF header.
+        # Keep the read-only GGUF fields separate from definition overrides.
         "model_info": metadata_info.get("metadata_raw") or {},
         "projector_info": metadata_info.get("projector_info") or {},
+        **verbose_metadata,
         "capabilities": capabilities,
         "model_definition": definition_info,
         "artifact_files": artifact_files,
