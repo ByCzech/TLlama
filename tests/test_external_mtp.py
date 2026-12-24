@@ -59,7 +59,15 @@ def test_nextn_only_detection_uses_existing_reader_and_keeps_summary_private(tmp
     payload = build_model_metadata_payload(raw)
     assert group_draft_kind([payload]) == 'mtp'
     assert bool(payload['_draft']['shared_target']) == shared
-    assert not any('nextn' in k or k == '_draft' for k in payload['metadata_raw'])
+    # Public scalar GGUF metadata includes the original nextn fields;
+    # the internally derived tensor summary must remain separate.
+    info = payload['metadata_raw']
+    assert info[f'{arch}.nextn_predict_layers'] == 1
+    if shared:
+        assert info[f'{arch}.nextn_shared_target_tensors'] is True
+    else:
+        assert f'{arch}.nextn_shared_target_tensors' not in info
+    assert '_draft' not in info
 
 
 @pytest.mark.parametrize('changes', [dict(blocks=None), dict(nextn=0), dict(nextn=49), dict(nextn=True),

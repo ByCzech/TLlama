@@ -2,23 +2,28 @@
 
 | Item | Value |
 | --- | --- |
-| Recommended native Debian package set | `1.2.0~dev+b13368.2-2` |
+| Recommended native Debian package set | `1.2.0~dev+b13368.3-1` |
 | Upstream base | llama.cpp `v1.2.0`, build `13368` |
-| Native commit | `e9b506b2f21aac6614ef3ef91d1294e8c6ad26f6` |
-| Native tree | `34af5394eac50b8fb8d7c2aa353f32bf4a9c3377` |
-| Runtime fingerprint | `b13368-e9b506b2f2` |
+| Native commit | `74d45976d044d30cf5400ecacdbad76c6c25b4aa` |
+| Native tree | `defba3741a5809bfaffefbf4e766b8b4e74eda07` |
+| Runtime fingerprint | `b13368-74d45976d0` |
 
 The installed executable reported `1.2.0-dev`, build `13368`, commit
-`e9b506b2f2`. Debian revisions `.2-1` and `.2-2` share that identity. The
+`74d45976d0`. The corrective native release backports CUDA fixes for
+register pressure before HC processing (upstream #34667 and #32159) and
+Vulkan fixes (#34489 and #35202); its SYCL packaging uses oneAPI 2026.3.
+The predecessor `b13368-e9b506b2f2` remains accepted. Its Debian revisions `.2-1` and `.2-2` share that identity. The
 `.2-2` packaging patch changes the `ggml-hip` ELF layout to place the HIP
 device images after host data. Check the installed package version with
 `dpkg-query -W tllama-server-core tllama-server-backend-rocm10.2` on the ROCm host.
-The native pin also restores CUDA/HIP allocation metadata and accounts for
+The earlier native pin also restores CUDA/HIP allocation metadata and accounts for
 the weights loaded from standalone MTP GGUFs under their own model owner.
 
 TLlama admits this exact fingerprint for generation and embeddings and
 continues accepting the prior builds for those modes. Worker readiness and
-Memory V1 validation still run. The discovery audit, text Decision audit,
+Memory V1 validation still run. The predecessor was exercised on MI50/Vulkan
+and MI100/ROCm. The corrective build has a compiled/linked Vulkan plugin;
+this does not establish real-device qualification. The discovery audit, text Decision audit,
 and load-log telemetry carry their own prior fingerprints. Application tests
 exercise startup, Memory V1 and exact admission with a stub worker.
 
@@ -47,7 +52,7 @@ Capture the actual device table for this fingerprint. The report retains
 
 ```sh
 PYTHONPATH=src python3 scripts/device-inventory.py \
-  --expected-fingerprint b13368-e9b506b2f2 --output /tmp/tllama-b13368-devices
+  --expected-fingerprint b13368-74d45976d0 --output /tmp/tllama-b13368-devices
 ```
 
 - Check that native chat `system_fingerprint` and the authenticated
@@ -58,11 +63,13 @@ PYTHONPATH=src python3 scripts/device-inventory.py \
   check weight storage and placement through multiple loop visits. The
   [Memory V1 smoke](native-memory.md) can require known weight storage.
 - On P100, compare the same Qwen3.5 model with embedded MTP and with a
-  standalone MTP GGUF. When all allocations and assignments are known, expect
+  standalone MTP GGUF, plus a baseline without speculation. Include
+  `GGML_CUDA_CONVERT_SCRATCH=1` in the scratch-enabled check. The corrective
+  build is not yet qualified on physical P100 hardware. When all allocations and assignments are known, expect
   `placement.status` and `weight_storage.status` to be `known`. The external
   head has its own model owner with role `mtp`. Its placement describes the
   loaded head, with trunk layers accounted for by the main model.
-- On ROCm 10.2, confirm the `.2-2` HIP plugin loads and runs inference.
+- On ROCm 10.2, confirm the `.3-1` HIP plugin loads and runs inference.
 - Exercise text Decision separately with the exact fingerprint using the
   [Decision API smoke](../scripts/decision-api-smoke.md). Review its own
   contract evidence before adding the build to the Decision audit list.

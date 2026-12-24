@@ -49,3 +49,21 @@ def test_show_without_extension_retains_ollama_behavior():
 def test_invalid_definition_metadata_is_reported(definition):
     with pytest.raises(ClientError, match='invalid model definition'):
         show_text('model', {'model_definition': definition})
+
+
+def test_show_displays_all_main_shards_and_single_projector():
+    paths = [f'data/group/weights-{index:05d}-of-00002.gguf' for index in (1, 2)]
+    text = show_text('split', {'model_definition': {'type': 'main',
+        'artifacts': {'llm': paths[0], 'mmproj': 'data/projector/weights.gguf'}},
+        'artifact_files': {'llm': paths, 'mmproj': ['data/projector/weights.gguf']}})
+    assert 'LLM paths (repository-relative, 2 shards):' in text
+    assert text.index(paths[0]) < text.index(paths[1])
+    assert 'MMPROJ path (repository-relative): data/projector/weights.gguf' in text
+
+
+@pytest.mark.parametrize('files', [[], {'llm': []}, {'llm': 'file'}, {'llm': ['other']},
+    {'llm': ['file', 2]}, {'draft': ['file']}])
+def test_show_rejects_malformed_artifact_files(files):
+    with pytest.raises(ClientError, match='invalid model artifact files'):
+        show_text('model', {'model_definition': {'type': 'main', 'artifacts': {'llm': 'file'}},
+                  'artifact_files': files})

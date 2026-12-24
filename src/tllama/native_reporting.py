@@ -2,8 +2,10 @@
 
 from copy import deepcopy
 
+from tllama.drm_residency import inference_residency, permits_native_locality
 from tllama.helpers.runner import RUNNER
 from tllama.native_memory import buffer_location
+from tllama.ps_memory import inference_memory, accelerator_allocations_local
 
 
 def _log_memory_sizes(memory):
@@ -218,7 +220,7 @@ def public_memory(telemetry):
     return memory
 
 
-def ollama_processes(generations, *, detailed=False):
+def ollama_processes(generations, *, detailed=False, residency=None):
     models = []
     for entry in generations:
         metadata = entry['metadata']
@@ -227,6 +229,22 @@ def ollama_processes(generations, *, detailed=False):
             compatibility = ollama_memory_summary(memory)
             size, size_vram = compatibility['size'], compatibility['size_vram']
             memory['ollama_compatibility'] = compatibility
+            ranges = []
+            inference = memory['inference'] = inference_memory(memory, accelerator_ranges=ranges)
+            report = (residency or {}).get(entry['pid'])
+            observed = inference_residency(inference, report) if report is not None else None
+            if ((observed is None or observed['status'] == 'unknown')
+                    and accelerator_allocations_local(memory, inference, ranges)
+                    and permits_native_locality(inference, report)):
+                # Preserve raw DRM observation and distinguish the basis of
+                # this placement from measured/estimated physical residency.
+                observed = {'status': 'local', 'gtt_spill_bytes': 0,
+                            'source': 'native_allocation_locality'}
+                if report is None:
+                    report = {'source': 'linux_drm_fdinfo', 'scope': 'process_drm_clients',
+                              'status': 'unavailable', 'devices': []}
+            if report is not None:
+                memory['residency'] = {**report, 'inference': observed}
         else:
             size, size_vram = entry['memory_sizes']
         family = metadata.get('arch', 'unknown')
@@ -247,5 +265,7 @@ def ollama_processes(generations, *, detailed=False):
         })
         if detailed:
             models[-1].update(generation=entry['generation'], state=entry['state'], pid=entry['pid'],
-                             leases=entry['leases'], retirement_reason=entry['retirement_reason'], memory=memory)
+                             leases=entry['leases'], retirement_reason=entry['retirement_reason'],
+                             expires_never=entry.get('expires_never'), memory=memory,
+                             slots=entry.get('slots'))
     return {'models':models}

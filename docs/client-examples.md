@@ -9,17 +9,65 @@ These clients do not download missing models or require an Ollama daemon.
 | --- | --- | --- |
 | Ollama SDK or direct Ollama API | `http://127.0.0.1:54800` | JSON / NDJSON |
 | OpenAI SDK | `http://127.0.0.1:54800/v1` | JSON / SSE |
+| Anthropic Messages HTTP | `http://127.0.0.1:54800/v1/messages` | JSON / SSE |
 | Direct OpenAI-compatible HTTP | `http://127.0.0.1:54800/v1/chat/completions` | JSON / SSE |
 
 The `tllama` import alias below refers to the third-party `ollama` client
 library, not a Python inference binding. The host must point to TLlama.
-Use **Chat Completions** with OpenAI clients: `/v1/responses` and
-`/v1/completions` are not implemented. The nonempty `api_key="tllama"` is an SDK
+Use **Chat Completions** for chat, or `/v1/completions` for single literal
+text prompts and FIM with `suffix`, or stateless Responses for caller-owned history. The nonempty `api_key="tllama"` is an SDK
 placeholder, not TLlama public authentication. For a proxy requiring a real
 credential, configure that credential and its URL instead.
 
 For versioned SDK limitations, options mappings, extended response fields and
 raw management/blob recipes, see [SDK compatibility](sdk-compatibility.md).
+
+For a stateless Responses conversation with the OpenAI Python SDK:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:54800/v1", api_key="tllama")
+history = [{"role": "user", "content": "Introduce yourself."}]
+result = client.responses.create(model="MODEL", input=history, store=False)
+if result.status != "completed":
+    raise RuntimeError(f"Responses ended with {result.status}")
+print(result.output_text)
+history += [item.model_dump(exclude_none=True) for item in result.output]
+history.append({"role": "user", "content": "Continue."})
+with client.responses.stream(model="MODEL", input=history, store=False) as stream:
+    for event in stream:
+        if event.type == "response.output_text.delta":
+            print(event.delta, end="", flush=True)
+    final = stream.get_final_response()
+    if final.status != "completed":
+        raise RuntimeError(f"Responses ended with {final.status}")
+```
+
+Replay the original completed output items, not just the answer text, when
+local reasoning or tool calls matter. The caller must execute any function
+calls and provide their corresponding `function_call_output` items.
+
+For a direct Anthropic Messages request and the corresponding input count:
+
+```sh
+curl -sS http://127.0.0.1:54800/v1/messages \
+  -H 'Content-Type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{"model":"MODEL","max_tokens":256,"messages":[{"role":"user","content":"Hello"}]}'
+
+curl -sS http://127.0.0.1:54800/v1/messages/count_tokens \
+  -H 'Content-Type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{"model":"MODEL","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+For typed SSE, add `"stream":true` to the Messages request and use
+`curl -N`. The client supplies the conversation history. See the [API
+compatibility guide](api-compatibility.md) for limitations including local
+unsigned thinking and unsupported hosted features. Compatibility with a
+particular version of Claude Code requires separate integration testing.
+
 
 ## Contents
 
@@ -502,7 +550,8 @@ if (!finished) throw new Error('Incomplete chat stream: missing finish_reason');
 console.log();
 ```
 
-Use the SDK's Chat Completions methods, not its default Responses tutorial.
+For stateless Responses, send the complete input history with `store: false`;
+server-side response IDs cannot be used to continue a conversation.
 The final-answer text and any reasoning extension are separate; see
 [public API behavior](native-public-api.md). The SDK examples above run in Node;
 the fetch examples below also fit a browser without an SDK-specific browser option.

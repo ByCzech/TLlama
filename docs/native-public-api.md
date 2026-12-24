@@ -1,9 +1,11 @@
 # Public native generation API
 
-`/api/chat`, `/api/generate` and `/v1/chat/completions` use native workers
-exclusively. The Python inference binding and its fallback path have been
+The Ollama generation/chat and OpenAI-compatible generation routes use native
+workers exclusively. Stateless Responses and Anthropic Messages adapt to the
+same worker chat path; literal text Completions also use native completion/FIM. The Python inference binding and its fallback path have been
 removed. The supported routes are listed in [api-compatibility.md](api-compatibility.md);
-current hardware scope is in [runtime-audit-070.md](runtime-audit-070.md).
+see [runtime-audit-120.md](runtime-audit-120.md) and the historical qualification
+records indexed in [TOC](../TOC.md) for reviewed runtime/hardware scope.
 
 ## Ownership and configuration
 
@@ -30,6 +32,9 @@ unused managed groups; shared references and active reservations protect data.
 ## Generate rendering and tokenization
 
 Ordinary generate supports raw text or TLlama's sandboxed Jinja renderer.
+Image-bearing generate and the original Inkling 2 Mini template use the
+native chat path for rendering/parsing; see
+[Inkling 2 Mini](inkling2-mini.md) and [vision](native-vision.md).
 Request template/system overrides and established aliases remain supported.
 BOS/EOS strings and tokenizer behavior come from the admitted worker. An explicit
 empty system override suppresses the model default. Raw mode bypasses rendering
@@ -53,11 +58,13 @@ public/native output parity.
 | Thinking | Native template controls; separate thinking/reasoning and answer channels |
 | Modern tools | Validated declarations/history and stream assembly; [tools](native-tools.md) |
 | Chat images | Validated inline images, configured projector and live capability; [vision](native-vision.md) |
+| Chat audio | Inline local WAV in OpenAI Chat Completions/Responses, live audio capability and native token count; [audio contract](api-compatibility.md#audio-input-in-chat-completions) |
 | Generate images | Configured inline images; raw mode and request template overrides are refused |
 | Nonempty generate context | HTTP 400; token-history input is not silently ignored |
 | Deprecated functions/function_call/history | HTTP 400; use modern tools |
 | Enabled logprobs/top_logprobs/debug render | HTTP 400 until integrated |
-| Explicit top-level Ollama truncate/shift | HTTP 400 until integrated |
+| Top-level Ollama truncate | Strict boolean; true trims input, false rejects oversized input; null/omitted preserves existing policy |
+| Top-level Ollama shift | Explicit value returns HTTP 400; null/omitted retains launch-time context_shift policy |
 
 See [request-compatibility.md](request-compatibility.md) for exact disabled/default
 value handling and [ollama-options.md](ollama-options.md) for accepted request
@@ -73,7 +80,8 @@ See [native-api-adapter.md](native-api-adapter.md) for translation details.
 
 Tests cover public result/stream paths, pre-header errors, no-replay failures,
 lease ownership, disconnects, configuration snapshots, thinking, schema output,
-FIM, tools and images. Controlled subprocesses verify protocol and cleanup;
+FIM, tools, images, audio and the newer public adapters. Controlled
+subprocesses verify protocol and cleanup;
 real-model captures supply separate numerical/semantic evidence.
 
 The text diagnostic starts its own loopback frontend and worker, without changing

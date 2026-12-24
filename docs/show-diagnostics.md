@@ -2,7 +2,7 @@
 
 `POST /api/show` describes the model definition's default chat configuration.
 It does not describe the last request, a resident worker's live parser, or a
-generate request's template override. It reads definition/header metadata only;
+generate request's template override. Its chat diagnostic fields use definition/header metadata only;
 it does not load weights, start/probe workers, acquire leases or evict models.
 
 For main generation definitions these fields are returned:
@@ -16,7 +16,9 @@ For main generation definitions these fields are returned:
 
 Field names match Ollama while values identify TLlama's actual configuration.
 The default chat path uses native rendering; generate uses TLlama's existing
-local renderer and is not described by the `renderer` field here.
+local renderer for ordinary rendered completion, or native chat for qualified
+Inkling Mini/image paths; those generate paths are not described by the
+`renderer` field here.
 
 Only nonempty TOML templates replace the GGUF template. Provenance follows
 the definition even if the override text equals the GGUF text. Empty TOML
@@ -40,6 +42,11 @@ weights, cache schemas or requiring cache removal. `modelfile` remains original
 TOML, including an empty override. Requesting show does not change active
 worker state or send native requests.
 
-New parser/template previews, verbose tensor output and show request overrides
-remain separate contracts. This is offline configuration information, not a
+The independent `artifact_files` map lists all ordered GGUF shard paths
+for each registered component. `model_definition.artifacts` still stores the
+first-shard path for compatibility. Both are repository-relative and offline.
+
+Verbose metadata and tensor inventories, license identifiers, configured serving
+context and cached resident voice names are documented in the [API guide](api-compatibility.md).
+New parser/template previews and show request overrides remain separate contracts. This is offline configuration information, not a
 runtime/hardware qualification or full Ollama show parity.

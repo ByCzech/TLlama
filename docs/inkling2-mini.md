@@ -1,7 +1,8 @@
 # Inkling 2 Mini: TLlama recipe
 
-For TLlama 1.7.0, use matching native core/backend packages
-**`1.2.0~dev+b13368.2-2`**, fingerprint **`b13368-e9b506b2f2`**.
+For TLlama 2.0.0, use matching native core/backend packages
+**`1.2.0~dev+b13368.3-1`**, fingerprint **`b13368-74d45976d0`**.
+The predecessor `1.2.0~dev+b13368.2-2` (`b13368-e9b506b2f2`) remains accepted.
 See the [qualification record](runtime-audit-120.md) for the new build.
 The earlier `1.1.0~dev+b12774.2-1` (`b12774-6f45615ca8`),
 `1.1.0~dev+b12774.1-1` (`b12774-c29915854a`),

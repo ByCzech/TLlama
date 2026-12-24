@@ -7,14 +7,16 @@ source installation and [hardware](hardware.md) for selecting a backend.
 
 ## Debian packages
 
-TLlama 1.7.0 uses Python wheel/source archives and separate Debian
-application/documentation packages (`1.7.0-1`). The maintainer's APT archive
+TLlama 2.0.3 uses Python wheel/source archives and separate Debian
+application/documentation packages (`2.0.3-1`). The maintainer's APT archive
 supplies published Debian releases. See the [changelog](../CHANGELOG.md) for
 changes and upgrade notes. Application and native runtime versions are
 independent.
 
-The Debian package recommends native set `1.2.0~dev+b13368.2-2` or newer.
-The exact native fingerprint for that set is `b13368-e9b506b2f2`.
+The Debian package recommends native set `1.2.0~dev+b13368.3-1` or newer.
+The exact native fingerprint for that set is `b13368-74d45976d0`.
+Client-only installations can omit the native runtime with
+`apt install --no-install-recommends tllama`.
 See the [runtime integration and qualification record](runtime-audit-120.md)
 and the [Inkling recipe](inkling2-mini.md) for backend defaults and overrides.
 TLlama requires `python3-gguf (>= 0.19.0)`.

@@ -1,7 +1,7 @@
 # Thinking controls
 
-Ollama chat/generate `think` and OpenAI chat `reasoning_effort` /
-`reasoning.effort` use a shared resolver. These request-level controls are
+Ollama chat/generate `think`, OpenAI chat `reasoning_effort` /
+`reasoning.effort`, and Responses `think` / `reasoning.effort` use a shared resolver. These request-level controls are
 separate from assistant `message.reasoning` history and the output parser.
 
 ## Use thinking controls
@@ -52,9 +52,21 @@ curl -sS http://127.0.0.1:54800/v1/chat/completions -H 'Content-Type: applicatio
 Use a model and a level supported by the selected backend. The budget field
 shown above is a TLlama extension to the Ollama-style request.
 
+OpenAI-compatible Responses also accepts the Ollama-style `think` extension:
+
+```sh
+curl -sS http://127.0.0.1:54800/v1/responses -H 'Content-Type: application/json' \
+  -d '{"model":"MODEL","input":"Explain this result.","think":"low","store":false}'
+```
+
 ## Selection and warnings
 
-Nonempty `reasoning.effort` takes precedence over `reasoning_effort`. Missing,
+In Responses, explicit boolean or nonempty string `think` takes precedence
+over `reasoning.effort`; null and empty strings fall back to the latter.
+Conflicting meaningful values produce a warning, and equal qualified aliases
+do not.
+
+In Chat Completions, nonempty `reasoning.effort` takes precedence over `reasoning_effort`. Missing,
 null, empty and whitespace-only values fall through to the other field. If
 both root keys were explicitly supplied and their normalized values differ,
 one warning records the values and selected source. Equal qualified aliases

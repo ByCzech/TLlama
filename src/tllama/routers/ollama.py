@@ -16,14 +16,16 @@ from tllama.helpers.show_diagnostics import chat_diagnostics
 from tllama.helpers.thinking import thinking_profile
 from tllama.helpers.tool_capability import template_accepts_tools
 from tllama.native_routes import serve_native
+from tllama.drm_residency import observe_workers
 from tllama.native_reporting import ollama_processes
 from tllama.errors import ollama_stream_error_line
 from tllama.embedding_contract import embedding_capable
 from tllama.decision_contract import has_decision_head, decision_capable
 from tllama.native_embeddings import embedding_response
 from tllama.schemas.embeddings import OllamaEmbedRequest, OllamaLegacyEmbeddingRequest
-from tllama.schemas.model_management import CopyRequest, CreateRequest, DeleteRequest, ShowRequest, PullRequest
+from tllama.schemas.model_management import CopyRequest, CreateRequest, StructuredCreateRequest, DeleteRequest, ShowRequest, PullRequest
 from tllama.model_definitions import copy_definition, create_definition
+from tllama.structured_create import create_structured_definition
 from tllama.model_management_errors import CREATE_HINT, PULL_HINT, with_contract_hint
 from tllama.residency import _settle_owned
 from tllama.model_uploads import has_blob as repository_has_blob, receive_blob
@@ -85,15 +87,15 @@ async def list_models_ollama(
 
 
 @router.post("/chat")
-async def ollama_chat(request: OllamaChatRequest):
+async def ollama_chat(request: OllamaChatRequest, http_request: Request):
     _validate_runner(request.runner)
-    return await serve_native(model_manager, request, api="ollama")
+    return await serve_native(model_manager, request, api="ollama", http_request=http_request)
 
 
 @router.post("/generate")
-async def ollama_generate(request: OllamaGenerateRequest):
+async def ollama_generate(request: OllamaGenerateRequest, http_request: Request):
     _validate_runner(request.runner)
-    return await serve_native(model_manager, request, api="ollama", kind="completion")
+    return await serve_native(model_manager, request, api="ollama", kind="completion", http_request=http_request)
 
 
 @router.post("/embed")
@@ -129,6 +131,8 @@ async def show_model_info(request: ShowRequest):
         metadata_info['model_definition'] = model_info.get('model_definition', {'type': 'main', 'artifacts': {}})
 
     definition_info = metadata_info.get('model_definition', {'type': 'main', 'artifacts': {}})
+    artifact_files = (await model_manager.model_component_files(definition_info['artifacts'])
+                      if definition_info['artifacts'] else {})
     helper = definition_info['type'] != 'main'
     template = '' if helper else metadata_info.get("template") or ''
 
@@ -160,6 +164,9 @@ async def show_model_info(request: ShowRequest):
     diagnostics = (chat_diagnostics(metadata_info) if not helper
                    and metadata_info.get('embedding_configured') is not True
                    and not has_decision_head(metadata_info) else {})
+    verbose_metadata = (await model_manager.verbose_show_metadata(
+        artifact_files, definition_info['type'] if helper else 'llm')
+        if request.verbose and artifact_files else {})
     # Ollama's own `show --modelfile` hands back the definition a model
     # was built from, and the workflow that makes it worth having is
     # fetching it, editing it and putting it back. So this is the .toml
@@ -181,12 +188,22 @@ async def show_model_info(request: ShowRequest):
         definition['mtime_ns'] / 1_000_000_000, timezone.utc).isoformat()}
         if definition is not None else {})
 
+    voices = (await model_manager.show_resident_voices(model_name, definition, artifact_files)
+              if not helper and artifact_files.get('llm') else None)
+
+    license_values = [(metadata_info.get('metadata_raw') or {}).get('general.license'),
+                      (metadata_info.get('projector_info') or {}).get('general.license')]
+    if not helper and artifact_files.get('draft'):
+        license_values.append(await model_manager.show_draft_license(artifact_files))
+    licenses = list(dict.fromkeys(value for value in license_values
+                                 if isinstance(value, str) and value.strip()))
+
     return {
         "modelfile": modelfile,
         "system": metadata_info.get("default_system_prompt") or "",
-        # This is the identifier actually recorded in GGUF, not fetched or
-        # synthesized license text. An absent identifier stays empty.
-        "license": (metadata_info.get("metadata_raw") or {}).get("general.license") or "",
+        # GGUF license identifiers, not fetched or synthesized license text.
+        "license": '\n'.join(licenses),
+        **({'licenses': licenses} if licenses else {}),
         **modified,
         "parameters": '' if helper else format_ollama_parameters(metadata_info),
         "template": template,
@@ -199,25 +216,25 @@ async def show_model_info(request: ShowRequest):
             "quantization_level": metadata_info.get("bits", "unknown"),
             "runner": RUNNER,
         },
-        # The official Ollama client's ShowResponse declares this field
-        # Optional but without a pydantic default, which in practice makes
-        # it required on the wire: a response missing the key fails
-        # validation before the client ever looks at what's in it. Real
-        # Ollama fills it with the model's raw GGUF key/value metadata;
-        # metadata_raw is the same style of data, only over a narrower,
-        # whitelisted set of keys, since that is what TLlama currently
-        # reads from a GGUF header.
+        # Keep the read-only GGUF fields separate from definition overrides.
         "model_info": metadata_info.get("metadata_raw") or {},
         "projector_info": metadata_info.get("projector_info") or {},
+        **verbose_metadata,
+        **({"serving_context_length": metadata_info["serving_context_length"]}
+           if not helper and "serving_context_length" in metadata_info else {}),
+        **({"voices": voices} if voices else {}),
         "capabilities": capabilities,
         "model_definition": definition_info,
+        "artifact_files": artifact_files,
         **diagnostics,
     }
 
 
 @router.get("/ps")
 async def list_running_models(detailed: bool = False):
-    return ollama_processes(model_manager.native_reporting_snapshot(detailed=detailed), detailed=detailed)
+    snapshot = model_manager.native_reporting_snapshot(detailed=detailed)
+    residency = await asyncio.to_thread(observe_workers, snapshot) if detailed else None
+    return ollama_processes(snapshot, detailed=detailed, residency=residency)
 
 
 @router.post("/pull")
@@ -382,11 +399,18 @@ async def upload_blob(digest: str, request: Request):
 
 
 @router.post('/create')
-async def create_model(request: CreateRequest):
+async def create_model(request: CreateRequest | StructuredCreateRequest):
     try:
+        if isinstance(request, StructuredCreateRequest):
+            result = await _settle_owned(asyncio.create_task(asyncio.to_thread(
+                create_structured_definition, model_manager, request)))
+            if request.stream:
+                return StreamingResponse(iter([json.dumps(result, ensure_ascii=False) + '\n']),
+                                         media_type='application/x-ndjson')
+            return result
         return await _settle_owned(asyncio.create_task(asyncio.to_thread(
             create_definition, model_manager, request.model, request.definition, request.uploads,
-            force=request.force, dry_run=request.dry_run)))
+            force=request.force, dry_run=request.dry_run, parameters=request.parameters)))
     except FileExistsError as exc:
         raise HTTPException(409, str(exc)) from exc
     except FileNotFoundError as exc:

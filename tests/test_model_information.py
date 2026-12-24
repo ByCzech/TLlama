@@ -55,6 +55,7 @@ async def test_show_reports_definition_system_license_and_timestamp_without_infe
     os.utime(definition, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
     first = (await client.post('/api/show', json={'model': 'info'})).json()
     assert first['system'] == 'TOML system' and first['license'] == 'apache-2.0'
+    assert first['licenses'] == ['apache-2.0']
     assert first['model_info']['general.license.link'] == 'https://example.test/license'
     assert datetime.fromisoformat(first['modified_at']) == datetime.fromtimestamp(1_700_000_000, timezone.utc)
     assert first['modelfile'] == original and first['projector_info'] == {}
@@ -94,7 +95,7 @@ async def test_previous_header_cache_is_rebuilt_for_license_without_touching_wei
     manager._invalidate_metadata_cache_entry('info')
     response = await client.post('/api/show', json={'model': 'info'})
     assert response.status_code == 200 and response.json()['license'] == 'apache-2.0'
-    assert json.loads(path.read_text())['schema_version'] == 9
+    assert json.loads(path.read_text())['schema_version'] == 10
 
 
 async def test_missing_license_is_not_fabricated(information):
@@ -103,3 +104,17 @@ async def test_missing_license_is_not_fabricated(information):
     (manager.local_models_dir / 'unlicensed.toml').write_text('[llm]\nmodel="Local/unlicensed.gguf"\n')
     response = await client.post('/api/show', json={'model': 'unlicensed'})
     assert response.status_code == 200 and response.json()['license'] == ''
+    assert 'licenses' not in response.json()
+
+
+async def test_show_licenses_collects_declared_component_identifiers(information):
+    manager, client, _, definition, write_gguf = information
+    write_gguf('projector.gguf', 'clip', **{'general.license': 'mit'})
+    write_gguf('draft.gguf', **{'general.license': 'apache-2.0'})
+    definition.write_text(definition.read_text() + '[mmproj]\nmodel="Local/projector.gguf"\n'
+                          '[draft]\nmodel="Local/draft.gguf"\n')
+    response = await client.post('/api/show', json={'model': 'info'})
+    assert response.status_code == 200, response.text
+    assert response.json()['licenses'] == ['apache-2.0', 'mit']
+    assert response.json()['license'] == 'apache-2.0\nmit'
+    assert not manager.native_snapshot()

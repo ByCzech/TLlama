@@ -58,7 +58,7 @@ original build identities and evidence.
 
 - [Native worker transport and lifecycle](docs/native-worker.md).
 - [Residency, leases and configuration generations](docs/native-residency.md).
-- [Memory reporting, SIZE and PROCESSOR](docs/native-memory.md).
+- [Memory reporting, inference placement and host extras](docs/native-memory.md).
 - [Native adapter checkpoint and ownership boundaries](docs/native-api-adapter.md).
 - [Development workflow and smoke tools](docs/development.md).
 - [Source evidence for feature and hardware claims](docs/feature-source-audit.md).

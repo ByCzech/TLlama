@@ -32,8 +32,8 @@ a short spelling of `--help`. The client commands are `list` (`ls`), `show`,
 ## Repository format
 
 New repositories use the explicit format-2 layout. Local imports use `create`
-and Hugging Face files use `pull`; `rebuildrepo` has been removed. Existing
-repositories require the offline [one-time converter](../tools/README.md), with
+and Hugging Face files use `pull`; `rebuildrepo` has been removed. Only repositories still using the old layout require the offline
+[one-time converter](../tools/README.md), with
 all daemons and writers stopped. See [model repositories](model-repositories.md).
 
 ## HTTP client basics
@@ -47,7 +47,7 @@ tllama show MODEL --modelfile     # original TLlama TOML, verbatim
 tllama show MODEL --parameters
 tllama show MODEL --template
 tllama show MODEL --system
-tllama show MODEL --license       # GGUF license identifier when available
+tllama show MODEL --license       # GGUF component license identifiers when available
 tllama ps
 tllama version                   # client + connected server version
 tllama --host 192.0.2.10:54800 list --json
@@ -63,6 +63,10 @@ are ignored. Invalid or unreadable files are errors.
 GGUF shards, its projector and any configured LoRA adapter. A shared file counts
 once within a definition and contributes to each definition that needs it.
 This is separate from the running RAM/VRAM accounting shown by `ps`.
+`show` lists the complete ordered paths of every GGUF component, including
+all shards of a split model, projector or draft. In JSON, the original
+`model_definition.artifacts` first-path mapping is preserved;
+`artifact_files` adds the array of paths for each role.
 
 The displayed `ID` is the first 12 hexadecimal characters of the API `digest`:
 
@@ -75,7 +79,8 @@ The displayed `ID` is the first 12 hexadecimal characters of the API `digest`:
 
 The parameter baseline is TLlama's built-in defaults, overlaid by GGUF values.
 Only differing TOML settings enter the parameter hash, including sampling,
-runtime, system/template, FIM and projector settings. Keys and values are
+runtime, system/template, FIM, projector and explicit embedding declaration
+settings (the unverified-reduction opt-in enters the parameter hash when true). Keys and values are
 serialized canonically; comments, TOML key order and equivalent typed values
 do not change the ID. Native float32 settings use their native precision for
 comparison with GGUF values. Explicit default values have no effect on ID.
@@ -148,12 +153,14 @@ the `version` command contacts the server and fails if it cannot be reached.
 `--json` preserves the full server response. `show` text selectors cannot be
 combined with `--json`; they write the field verbatim, including any final
 newline. `show --modelfile` returns TOML, not an Ollama Modelfile conversion.
-`ps` derives processor placement from the server's compatibility size fields;
-unknown values remain unknown. These fields are not a measurement of physical
-RAM/VRAM residency.
-`tllama ps --json` returns the compact API response, while
-`tllama ps --detailed --json` requests complete TLlama diagnostics. The
-`--detailed` flag requires `--json`; the human table uses only summary fields.
+`ps` lists the model name and ID on their own line, then inference `SIZE`,
+`PLACEMENT`, `DEVICE`, `HOST EXTRA`, context, runner and expiry. `HOST EXTRA`
+is the capacity of auxiliary host buffers, for example mapped input weights
+or staging buffers. It is separate from allocated memory for inference.
+`tllama ps --detailed` adds slot capacity, active and waiting native requests,
+host components and available per-device process residency. `tllama ps --json` returns Ollama-compatible sizes, and
+`tllama ps --detailed --json` includes the memory and lifecycle diagnostics. Worker expiry
+is shown as `forever` when the daemon identifies a model held indefinitely.
 
 Human sizes in list/ps tables and pull/create progress use binary units by
 default: B, KiB, MiB, GiB and TiB (powers of 1024). Set
@@ -172,13 +179,21 @@ year omit the year. `LC_ALL` overrides `LC_NUMERIC`/`LC_TIME`, which override
 is needed. JSON, request numbers and verbatim model/template/parameter text keep
 their original machine-readable representation.
 
-`PROCESSOR` is derived from compatibility bytes, not measured execution time.
-With complete payload/assignment evidence proving full non-input offload for
-every model owner, compatibility display excludes CPU input-only weights and
-host nonweight buffers, yielding 100% GPU. Mixed placement keeps those costs.
-Detailed `memory` inventory retains excluded buffers in both cases. See
-[native-memory.md](native-memory.md) for the metric, legacy fallback and unknown
-values; inspect `ps --json` for provenance and exclusion reasons.
+`PLACEMENT` is a byte breakdown. Where residency is unknown, the display
+shows the known offload and marks VRAM as unknown. Unified memory is marked
+`UMA`. Linux DRM telemetry can estimate GTT spill for a single discrete
+accelerator when the AMD requested and resident counters agree on the amount
+and requested VRAM is within 1% of the inference allocation. `~` marks the
+estimate. For a qualified AMD zero-spill observation, intentional GTT
+allocations do not prevent a local placement label; they remain visible in
+the detailed raw per-device residency. When all accelerator inference bytes
+are covered by qualified native device-local allocations (CUDA, HIP or
+SYCL/Level Zero on discrete GPUs), placement can also be determined without
+DRM counters. `ps --detailed` identifies this allocation-based source;
+it is not a measurement of physical residency. The 1% tolerance is only
+used for the process-counter method, and conflicting DRM observations still
+prevent a local label. See [native-memory.md](native-memory.md)
+for compatibility sizing and native inventory.
 
 ## Cold metadata and waiting
 
@@ -192,11 +207,10 @@ The daemon logs start/completion of actual GGUF metadata reads and model SHA-256
 computation, including elapsed time. Cache hits do not produce those messages.
 The first listing can trigger this work; startup does not eagerly index models.
 
-Patch 0083 raised the metadata-cache revision from 7 to 8 because the extracted
-payload now includes general.license, general.license.name and general.license.link.
-The JSON envelope layout did not change, but old payloads do not contain those
-fields and must be refreshed. Digest-cache revision remains 1; this metadata
-refresh alone does not cause a full reread of weight contents for hashing.
+The metadata-cache schema is currently 10 (complete scalar metadata; verbose
+arrays and tensor inventories are not cached). The separate
+digest-cache schema is 2, requiring stable file fingerprints across hashing.
+A metadata-only schema refresh does not invalidate a valid content digest.
 Existing valid persistent caches survive a daemon restart.
 
 ## Pull, remove and unload
@@ -433,6 +447,24 @@ generation, and expiry, unloading or zero keep-alive can require later loads.
 This shortcut avoids the default-then-custom-context sequence; it is not a
 promise that every session will perform exactly one physical load.
 
+### Configure parallel inference
+
+```sh
+tllama run MODEL --option num_parallel=2 --option num_ctx=4096
+tllama ps --detailed
+```
+
+This loads two slots, each with a requested context of 4096. One-shot
+`run` requests can supply the same options. An explicit slot change drains
+the previous worker before replacement. Other clients can use the configured
+resident slots without supplying the option. The slot count is a TLlama Ollama
+API extension and can also be supplied as `options.num_parallel`. For native
+OpenAI chat requests, set the count in server/model configuration or preload
+the model first through the Ollama-compatible API.
+
+See [parallel slots and context](native-config.md#parallel-slots-and-context)
+for configuration precedence and memory implications.
+
 ### Preparation and terminal input
 
 `tllama run MODEL` opens a prompt_toolkit REPL when stdin is a terminal and
@@ -629,6 +661,8 @@ does not register a model; create will publish complete groups into data and
 a definition only after its validation succeeds. Completed staging entries
 are retained for reuse if a subsequent create fails; garbage collection is
 an explicit offline operation described below. This binary API does not accept multipart/form-data.
+For an Ollama Python SDK upload returning HTTP 415, see the
+[client-side Content-Type workaround](model-management-compatibility.md#upload-gguf-blobs-with-the-ollama-python-sdk).
 
 After successful create, redundant staging links and their caches are removed
 once the same bytes are verified in a complete published data group. This also
@@ -675,7 +709,16 @@ Use `--file PATH` (or `-f PATH`) to select the client-side TOML definition.
 tllama create MODEL -f model.toml
 tllama create MODEL -f model.toml --force
 tllama create MODEL -f model.toml --json
+tllama create MODEL -f model.toml --parameter num_ctx=32768
+tllama create CUSTOM --from MODEL --parameter temperature=0.3 --parameter 'type_kv="q8_0"'
 ```
+
+Choose either `--file` or `--from MODEL` (an existing daemon model). Repeat
+`--parameter KEY=VALUE` (alias `--option`) to persist explicit settings. Values
+use JSON syntax, as with `run --option`, but create writes the resulting
+settings into the new model TOML. Both native names and Ollama aliases are
+accepted; [mapping and precedence](model-management-compatibility.md#create-parameter-translation).
+`--from` shares the existing weights without any client file upload.
 
 The file is **TLlama TOML**, read on the client. For a definition that refers to
 existing server repository files, create only writes the TOML:
@@ -724,7 +767,7 @@ after a late conflict/failure; they are not deleted behind other definitions.
 There is no automatic retry, model load, conversion or quantization.
 
 The native TLlama `POST /api/create` JSON contract is model, definition (TOML
-text), optional force and uploads. uploads maps llm/mmproj/draft to ordered arrays
+text), optional force, parameters and uploads. uploads maps llm/mmproj/draft to ordered arrays
 of `{ "digest": "sha256:HEX", "filename": "original.gguf" }`, exactly for
 sections containing from. Upload every referenced digest through the blob API
 first. With no from, omit uploads. Success is `{ "status": "success", "model":
@@ -732,8 +775,8 @@ first. With no from, omit uploads. Success is `{ "status": "success", "model":
 preflight and returns status ready; it does not inspect pending local sources
 or publish anything. The definition limit is 2 MiB of UTF-8 text.
 
-This create contract does not parse Ollama Modelfile or accept Ollama's full
-structured create schema. Unsupported fields fail explicitly. Save/load of
+The daemon also accepts the documented subset of Ollama structured create.
+Modelfile text and unsupported fields fail explicitly. Save/load of
 REPL conversations remains separate work.
 See [model-management-compatibility.md](model-management-compatibility.md) for
 payload examples, source conventions and errors with other clients/daemons.

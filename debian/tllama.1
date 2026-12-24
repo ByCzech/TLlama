@@ -76,12 +76,17 @@ server support. Use
 .B --force
 to replace an existing destination definition.
 .TP
-.B create MODEL -f FILE
-Create a model from a TOML definition. Use
+.B create MODEL (-f FILE | --from MODEL)
+Create a model from a TOML definition or derive an existing daemon model. Use
 .B --file
 or
 .B -f
-to select the definition and
+to select the definition, or
+.B --from
+to share an existing model. Repeat
+.B --parameter KEY=VALUE
+(alias --option) to persist native or Ollama-named settings in model TOML; VALUE
+uses JSON syntax. Use
 .B --force
 to replace an existing definition. Referenced client input files use the
 client working directory unless their paths are absolute.
@@ -115,6 +120,9 @@ Set a request option; repeatable, with the last value for a key winning.
 VALUE uses JSON syntax, for example num_ctx=32768 or temperature=0.7.
 Load-time options are included in the first interactive preload, avoiding
 a default-context load followed by a reload merely to change the context.
+For example, --option num_parallel=2 --option num_ctx=4096 requests two
+text generation slots of 4096 tokens each. The slot count defaults to the
+daemon/model setting (normally 1).
 .TP
 .B run MODEL --image FILE
 Attach a client-local image to a vision chat prompt; repeat for multiple
@@ -202,8 +210,14 @@ Optional events are pull_finished, create_finished and error. --bell and
 --no-bell override the enabled preference. stdout and JSON are unchanged;
 Ctrl+C cancellation does not notify.
 .SH PROCESS DIAGNOSTICS
+ps displays each model name and ID followed by inference SIZE, PLACEMENT,
+DEVICE, HOST EXTRA, CONTEXT, RUNNER and EXPIRES. An indefinite hold is shown
+as forever. PLACEMENT distinguishes known CPU/GPU assignment, unified memory,
+and estimated GTT spill where evidence permits; VRAM ? is not proof of local VRAM.
 ps --json returns the compact server summary. ps --detailed --json requests
-the complete TLlama memory and lifecycle diagnostics. --detailed requires --json.
+the complete TLlama memory and lifecycle diagnostics. ps --detailed displays
+the slot capacity, active and waiting requests, host buffer breakdown and
+available process memory residency.
 .SH INTERACTIVE HISTORY
 REPL inputs persist separately per server and model in XDG_STATE_HOME/tllama/history
 (normally ~/.local/state/tllama/history). Files are private to the user.

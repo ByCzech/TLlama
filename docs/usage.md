@@ -45,6 +45,10 @@ tllama pull namespace/repository/model-file.gguf
 ```
 
 The filename can include repository subdirectories; omitting `.gguf` adds it.
+For a split GGUF, specify the first shard (for example
+`model-00001-of-00002.gguf`); the complete group is downloaded and registered
+under its shared basename. Use `--model-ext .gguf_file` or `--model-ext ""`
+with the extensionless remote basename for alternate or empty extensions.
 Do not paste a `https://huggingface.co/.../blob/main/...` URL as the reference.
 The optional `huggingface` dependency is required on the server. Downloaded
 weights, metadata/digest cache and definition handling are described in
@@ -105,7 +109,10 @@ print(response.choices[0].message.content)
 
 The placeholder key satisfies SDK construction; TLlama does not use it as
 public API authentication. It is unrelated to private native worker credentials.
-`responses.create()` and `completions.create()` are unsupported routes.
+`responses.create()` supports stateless caller-owned history and function
+tools; `completions.create()` supports a single literal prompt or FIM suffix.
+See [client examples](client-examples.md) and the [API guide](api-compatibility.md)
+for Responses, Anthropic Messages, transcription, synthesis and inline audio.
 SDK transport parsing does not imply every optional hosted-service feature is
 implemented. The [runtime audit](runtime-audit-070.md) records actually reviewed
 SDK paths and hardware settings.
@@ -139,8 +146,9 @@ For a client supporting a custom compatible endpoint, configure:
 These are generic integration settings, not a certification of a particular
 Alpaca, Jan, Continue, Cline or Roo release. Client configuration names vary;
 use its custom-provider settings and test one ordinary chat request first.
-An agent that requires Responses, unsupported controls or automatic server-side
-tool execution needs a different supported client mode.
+An agent that requires server-stored Responses state, unsupported controls or
+automatic server-side tool execution needs a different supported client mode.
+Stateless Responses and the documented Anthropic Messages subset are available.
 
 For tools, the client executes functions and returns results with the required
 history/IDs. OpenAI supplies appendable argument strings; Ollama supplies complete
@@ -173,5 +181,5 @@ without automatically unescaping or repairing arguments.
 
 Use [daemon.md](daemon.md) for configuration inspection, [systemd.md](systemd.md)
 for service permissions and [native-memory.md](native-memory.md) for honest
-SIZE/PROCESSOR interpretation. Public authentication/TLS belongs to the deployment
+inference placement, host extras and the separate API compatibility sizes. Public authentication/TLS belongs to the deployment
 controls described in those guides; a placeholder SDK key does not provide it.

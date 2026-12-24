@@ -68,12 +68,19 @@ def rendered_native(body):
 @pytest.mark.parametrize('value,level', [(None, '0.9'), (True, '0.9'), (False, '0'),
     ('none', '0'), ('minimal', '0.1'), ('low', '0.2'), ('medium', '0.7'),
     ('high', '0.9'), ('xhigh', '0.99'), ('max', '0.99')])
-@pytest.mark.parametrize('api', ['ollama', 'openai'])
+@pytest.mark.parametrize('api', ['ollama', 'openai', 'responses'])
 def test_original_template_receives_actual_effort_including_disable(resolved, value, level, api):
     messages = [{'role': 'user', 'content': '17 * 23?'}]
     if api == 'ollama':
         request = OllamaChatRequest(model='arbitrary-alias', messages=messages, think=value)
         prepared = prepare_ollama_chat(request, resolved=resolved, metadata_info=METADATA)
+    elif api == 'responses':
+        from tllama.native_responses import chat_request
+        from tllama.schemas.responses import ResponsesRequest
+
+        request = ResponsesRequest(model='arbitrary-alias', input=messages, think=value)
+        prepared = prepare_openai_chat(chat_request(request), resolved=resolved, metadata_info=METADATA,
+                                       think_override=request.think)
     else:
         effort = 'none' if value is False else 'high' if value is True else value
         request = ChatCompletionRequest(model='another-alias', messages=messages, reasoning_effort=effort)

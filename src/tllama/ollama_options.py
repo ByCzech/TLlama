@@ -22,10 +22,17 @@ def ollama_runtime_overrides(options):
         if public not in options:
             continue
         value = options[public]
-        problem = runtime_problem(native, value)
+        problem = ("must be an integer" if public == "num_gpu" and type(value) is not int
+                   else runtime_problem(native, value))
         if problem:
             raise ValueError(f"options.{public}: {problem}")
         values[native] = value
+    if "num_parallel" in options:
+        value = options["num_parallel"]
+        problem = runtime_problem("parallel", value)
+        if problem:
+            raise ValueError(f"options.num_parallel: {problem}")
+        values["parallel"] = value
     if "num_batch" in options:
         values["n_ubatch"] = options["num_batch"]
     if "num_thread" in options:

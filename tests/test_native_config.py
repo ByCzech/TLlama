@@ -262,3 +262,10 @@ def test_supplied_profiles_work_through_the_preview_entry_point(tmp_path, filena
     assert option(args, "--cache-type-k") == k and option(args, "--cache-type-v") == v
     assert option(args, "--flash-attn") == "on"
     assert ("--mmproj" in args) is projector
+
+
+def test_global_parallel_default_preserves_single_slot_embedding_worker():
+    backend = BackendConfig(runtime_overrides={'parallel': 4, 'embedding': True})
+    assert resolve_worker_config(backend, MODEL).launch.parallel == 1
+    with pytest.raises(ConfigError, match='generation worker'):
+        resolve_worker_config(backend, MODEL, runtime_overrides={'parallel': 2})

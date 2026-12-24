@@ -10,9 +10,10 @@ CPU, CUDA, ROCm, Vulkan and other server device names use the same contract.
 Model/default/request resolution is handled by `native_config.resolve_worker_config`;
 see [native-config.md](native-config.md).
 
-Workers use one slot and resolved context settings. The standalone launch
-contract's default 2048 context does not change the public default of 0
-(trained maximum). Automatic placement permits native fitting; explicit
+Workers use one slot by default and accept a configurable positive slot count
+for text generation. The standalone launch contract's default context of 2048
+per slot does not change the public default of 0 (native fitting when enabled,
+otherwise trained context). Automatic placement permits native fitting; explicit
 placement and context shifting follow the model/request contract. K/V types
 remain independent; public defaults are documented in [native-config.md](native-config.md).
 
@@ -84,7 +85,7 @@ for which the native parser uses the last occurrence. The native parser can
 accumulate repeatable options. Use extra arguments for flags outside the
 TLlama-managed worker settings. Discovery probes use their own argument list.
 
-The default generation and embedding fingerprint is `b13368-e9b506b2f2`.
+The default generation and embedding fingerprint is `b13368-74d45976d0`.
 `worker_config.SUPPORTED_RUNTIME_FINGERPRINTS` also accepts previous builds.
 See the [runtime integration and qualification record](runtime-audit-120.md)
 for the native package identity and verification status. Device inventory,
@@ -99,7 +100,11 @@ against native `/props`. Startup failures and cancelled starts clean up the chil
 `close()` closes HTTP connections, sends TERM, escalates to KILL if necessary,
 reaps the process and removes its private directory. The supervisor is Linux/POSIX.
 
-The transport serializes inference per worker. `chat()` and `completion()`
+The transport admits up to the configured number of concurrent requests per
+worker. Additional requests wait for an available permit. Each permit remains
+held through its full native HTTP response, including streams, and is released
+on completion, errors or cancellation. The worker verifies its native slot
+count before admitting requests. `chat()` and `completion()`
 return native response objects, preserving usage/timings and reasoning. They do
 not themselves translate public TLlama API shapes; public adapters own that
 mapping. Use streams as context managers:

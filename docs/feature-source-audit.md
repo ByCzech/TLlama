@@ -4,7 +4,9 @@ Reviewed 27 October 2026 after the documentation-only 0128 patch. This record
 supports the [feature overview](features.md), [hardware tables](hardware.md)
 and [distribution guide](distribution.md); [TOC](../TOC.md) indexes all guides.
 It records implementation and comparison provenance, not a new hardware test
-or a security/performance audit.
+or a security/performance audit. The original implementation map and external
+source findings below are historical. See the [2.0.0 update](#200-documentation-review)
+for superseding application features.
 
 ## Source boundaries
 
@@ -237,3 +239,44 @@ The accepted runtime audit is unchanged. Pull errno 13, original sparse mmap,
 legacy HIP mmap and separate FIM quality/release decisions remain open.
 Windows/macOS builds/installers are planned; neither native portability nor this
 documentation change qualifies those application platforms or publishes 1.0.0.
+
+
+## 2.0.0 documentation review
+
+Reviewed 23 December 2026 against TLlama development through patch 0304.
+This supersedes the older one-slot, public API, pull and memory descriptions
+in the October checkpoint. The following additions are supported by the
+application tree and targeted regression tests; hardware and SDK qualification
+remain separate.
+
+| Area | Application evidence |
+| --- | --- |
+| Parallelism | `native_config.py`, `worker_config.py`, `worker.py`, `residency.py`; native configuration/worker/residency tests; `test_worker_config.py` |
+| Placement diagnostics | `ps_memory.py`, `drm_residency.py`, `native_reporting.py`, `cli_output.py`; `test_ps_memory.py`, `test_drm_residency.py`, `test_ps_detail.py` |
+| Embedding reduction | `embedding_contract.py`, `native_embeddings.py`, `repository_runtime.py`, `helpers/model_toml.py`; `test_embedding_api.py`, `test_embedding_dimension_import.py` |
+| Shard workflow | `repository_runtime.py`, `routers/ollama.py`, `cli_output.py`; `test_helper_listing_show.py`, `test_client_helper_show.py`, pull tests |
+| API adapters | `native_routes.py`, `native_responses.py`, `native_anthropic.py`, `native_audio.py`, `native_requests.py`; corresponding API regression tests |
+| Native launch extensions | `worker_config.py`, `daemon_config.py`; explicit `[engine].args` and opt-in `LLAMA_ARG_*` inheritance supersede unconditional filtering/no-passthrough descriptions |
+
+The new comparison rows use these public documentation references reviewed
+on 23 December 2026:
+
+- [Ollama FAQ](https://docs.ollama.com/faq): server-wide parallelism and
+  model capacity, including context allocation as parallelism increases.
+- [Ollama context and processor display](https://docs.ollama.com/context-length)
+  and [running-model API](https://docs.ollama.com/api/ps): documented processor
+  split and compatibility fields.
+- [Ollama embedding API](https://docs.ollama.com/api/embed): dimension selection
+  already exists; the TLlama distinction is its explicit declaration/override policy.
+- [Ollama Responses](https://docs.ollama.com/api/openai-responses) and
+  [Anthropic Messages](https://docs.ollama.com/api/anthropic-messages):
+  compatibility is shared, not an exclusive TLlama feature.
+- [llama.cpp server development guide](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README-dev.md)
+  and [server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md):
+  native parallel slots, router/presets, metrics and memory-based unloading
+  already exist.
+
+These are public-documentation comparisons, not a new exhaustive audit of the
+latest upstream source trees. Differences describe the documented interfaces
+and TLlama's implementation, not a guarantee of upstream feature absence,
+faster inference or equivalent hardware qualification.

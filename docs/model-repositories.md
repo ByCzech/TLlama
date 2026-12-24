@@ -29,7 +29,7 @@ they include weights, projector/adapter and non-default parameters. Copying a
 definition shares files; identical uploads/downloads reuse complete groups.
 Published data is immutable and existing groups are verified before reuse.
 
-### Helper definition foundation (1.5 development)
+### Helper definition foundation
 
 A standalone helper has one `[mmproj]` or `[draft]` section and no `[llm]`.
 It uses the same definition branches, public-name codec, managed groups and
@@ -47,9 +47,9 @@ from the default runnable-model listing. Client import and attachment controls
 require the complete helper-management capability described below.
 
 A main definition may contain `[llm]`, `[mmproj]` and one `[draft]` reference.
-Declaring a draft does not activate speculative decoding. This foundation
-does not yet enable native DFlash loading; unsupported strategies remain
-rejected. Declared draft shards contribute to stored-model SIZE and identity,
+Declaring a draft does not activate speculative decoding. Native
+[DFlash/DFlash2](native-dflash.md) and [external MTP](native-mtp.md)
+require an explicit supported strategy and compatible helper. Declared draft shards contribute to stored-model SIZE and identity,
 even when inactive. Models without a draft retain their existing public IDs.
 
 Each explicit TOML independently protects all its groups from pruning. A
@@ -70,7 +70,9 @@ return main models only.
 `POST /api/show` accepts the existing model/name request and returns
 `model_definition` with `type` and an `artifacts` map. Map keys are `llm`,
 `mmproj` and `draft`; values are paths relative to the repository root,
-with the first shard as the input for a split group. A main definition can
+with the first shard as the input for a split group. The separate
+`artifact_files` map contains the ordered list of paths for each role, including
+all shards; `tllama show` displays the complete lists. A main definition can
 contain all three roles. No server-absolute paths are introduced in this block.
 The original TOML remains verbatim in `modelfile`.
 
@@ -305,11 +307,15 @@ create/pull payloads and errors in both client/daemon directions.
 
 ```sh
 tllama pull namespace/repository/path/to/model.gguf
+tllama pull namespace/repository/path/to/model-00001-of-00002.gguf
+tllama pull namespace/repository/path/to/model --model-ext .gguf_file
 ```
 
 `POST /api/pull` accepts the same reference in `model` or `name`, with optional
 `stream: false`; the default response is NDJSON progress. The `.gguf` suffix
-may be omitted. This is a repository file reference, not an Ollama registry
+may be omitted. Optional `model_ext` appends an explicit suffix to the
+extensionless reference (empty string means no suffix). For split models,
+submit the first shard, not a continuation shard. This is a repository file reference, not an Ollama registry
 tag or browser `blob/main`/`resolve/main` URL. The optional `huggingface` extra
 must be installed on the daemon.
 
@@ -317,10 +323,14 @@ Downloads use a private temporary directory under `.tllama/downloads/`.
 TLlama reads the first GGUF header, fetches all declared sibling shards,
 validates and measures them, and atomically publishes the complete group.
 Interrupted/failed transfers leave no partial data group or model definition.
-Progress counts the whole group. Final path caches are warmed at publication.
+Progress counts the whole group and identifies the current shard. The total
+is obtained in advance when Hugging Face reports all shard sizes; otherwise
+it remains unknown until the required sizes become available. Final path
+caches are warmed at publication.
 
 An ordinary model gets the public name `namespace/repository/model`, using the
-requested basename without `.gguf`. A conflicting existing definition is kept;
+requested basename without the remote extension or the split shard index.
+A conflicting existing definition is kept;
 another available numbered name is used. Source records under
 `.tllama/origins/` associate remote paths with chosen aliases and measured data.
 Subsequent pulls of an unchanged source reuse data only after checking the
@@ -328,8 +338,11 @@ published digest of every remote member. If the source changes, TLlama updates
 its associated definition's weight pointer while preserving comments and user
 settings. Other aliases retain their original weights. A definition that the
 user repointed elsewhere is preserved and a new alias is chosen. Tokens are
-never stored in source records. Projector pulls publish data and return its
-path without registering a standalone language model or guessing attachments.
+never stored in source records. Projector and recognized draft pulls register
+typed standalone helper definitions; they do not register runnable language
+models or guess attachments. Semantic embedding pulls can import explicit
+Matryoshka declarations from a digest-matched HF configuration; see
+[embedding dimensions](embedding-api.md#dimensions-and-encoding).
 
 ## Upgrade an existing repository
 

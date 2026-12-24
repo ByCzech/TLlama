@@ -118,7 +118,7 @@ def test_invalid_timeout_is_a_usage_error(value, capsys):
     assert 'timeout' in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('command,path', [('list', '/api/tags'), ('ls', '/api/tags'), ('ps', '/api/ps')])
+@pytest.mark.parametrize('command,path', [('list', '/api/tags'), ('ls', '/api/tags'), ('ps', '/api/ps?detailed=true')])
 def test_empty_list_and_ps(cli_server, command, path, capsys):
     cli_server['responses'][path] = (200, {'models': []})
     assert main([command, '--host', cli_server['url']]) == 0
@@ -136,14 +136,14 @@ def test_list_json_preserves_server_fields_and_uses_prefix(cli_server, capsys, m
     assert cli_server['calls'] == [('GET', '/proxy/api/tags', None)]
 
 
-@pytest.mark.parametrize('device,label', [(None, 'unknown'), (0, '100% CPU'), (1000, '100% GPU'),
-                                          (500, '50.0% CPU / 50.0% GPU')])
+@pytest.mark.parametrize('device,label', [(None, 'unknown'), (0, '100% CPU'), (1000, 'GPU offload, VRAM ?'),
+                                          (500, 'CPU/GPU offload, VRAM ?')])
 def test_ps_uses_server_sizes_without_guessing_unknown_placement(cli_server, capsys, device, label):
-    cli_server['responses']['/api/ps'] = (200, {'models': [{'name': 'a', 'size': 1000, 'size_vram': device,
+    cli_server['responses']['/api/ps?detailed=true'] = (200, {'models': [{'name': 'a', 'size': 1000, 'size_vram': device,
         'runner': 'llamacpp', 'context_length': 2048, 'expires_at': None}]})
     assert main(['ps', '--host', cli_server['url']]) == 0
     out = capsys.readouterr().out
-    assert label in out and '2048' in out and 'llamacpp' in out and 'pinned' in out
+    assert label in out and '2048' in out and 'llamacpp' in out and 'forever' in out
 
 
 @pytest.mark.parametrize('field', ['modelfile', 'parameters', 'template', 'system', 'license'])

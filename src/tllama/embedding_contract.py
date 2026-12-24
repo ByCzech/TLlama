@@ -47,3 +47,55 @@ def embedding_capable(metadata: Mapping) -> bool:
     except ValueError:
         return False
     return True
+
+
+@dataclass(frozen=True)
+class EmbeddingDimensionPolicy:
+    """The immutable public-output contract, not a native launch parameter."""
+    allow_unverified: bool = False
+    is_matryoshka: bool | None = None
+    matryoshka_dimensions: tuple[int, ...] = ()
+
+    def reduction_status(self, requested: int, full: int) -> str:
+        if requested > full or requested < 1:
+            raise ValueError(f'dimensions must be between 1 and this model\'s full output ({full})')
+        if requested == full:
+            return 'full'
+        if self.is_matryoshka is False:
+            return 'unsupported'
+        if self.matryoshka_dimensions:
+            return 'supported' if requested in self.matryoshka_dimensions else 'unsupported'
+        return 'supported' if self.is_matryoshka is True else 'unknown'
+
+
+def dimension_declaration(values: Mapping, *, full: int | None = None) -> dict:
+    """Validate the explicit HF-style declaration; absence is not false.
+
+    An empty list alone conveys no supported reduced dimensions. A nonempty
+    list constrains the flag, and cannot coexist with an explicit false.
+    """
+    result = {}
+    if 'is_matryoshka' in values:
+        flag = values['is_matryoshka']
+        if type(flag) is not bool:
+            raise ValueError('is_matryoshka must be a boolean')
+        result['is_matryoshka'] = flag
+    if 'matryoshka_dimensions' in values:
+        dimensions = values['matryoshka_dimensions']
+        if not isinstance(dimensions, list) or any(type(n) is not int or n <= 0
+                or full is not None and n > full for n in dimensions):
+            raise ValueError('matryoshka_dimensions must be positive integers within the full output dimension')
+        if dimensions:
+            if result.get('is_matryoshka') is False:
+                raise ValueError('is_matryoshka=false conflicts with matryoshka_dimensions')
+            result['matryoshka_dimensions'] = sorted(set(dimensions))
+    return result
+
+
+def resolve_dimension_policy(global_allow: bool, model: Mapping) -> EmbeddingDimensionPolicy:
+    allow = model.get('allow_unverified_dimensions', global_allow)
+    if type(allow) is not bool:
+        raise ValueError('allow_unverified_dimensions must be a boolean')
+    declared = dimension_declaration(model)
+    return EmbeddingDimensionPolicy(allow, declared.get('is_matryoshka'),
+                                    tuple(declared.get('matryoshka_dimensions', ())))

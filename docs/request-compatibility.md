@@ -2,8 +2,9 @@
 
 ## Model creation and download
 
-`/api/create` requires TLlama TOML `definition` and optional `uploads`, not an
-Ollama structured create request or Modelfile. `/api/pull` resolves a Hugging
+`/api/create` accepts native TOML `definition` and optional `uploads`, or the
+supported Ollama structured create subset. Both can persist `parameters`; raw
+Modelfile text is not accepted. `/api/pull` resolves a Hugging
 Face GGUF file reference, not an Ollama registry tag or browser URL. Invalid
 create bodies/references return HTTP 400 with a string `error` and actionable
 contract guidance. Existing create 409 conflicts and missing-file 404 responses
@@ -61,9 +62,11 @@ Both `/api/embed` and legacy `/api/embeddings` accept `options.num_ctx`,
 validation and immutable worker reload/reuse policy as generation requests.
 The overrides also apply to empty-input preload requests; they do not edit TOML.
 Sampling, context-shifting and MTP options are rejected for embeddings, including
-before an empty-input unload. Vector dimensions and normalization are unchanged.
+before an empty-input unload. Modern embedding routes can reduce dimensions
+under the [declared-support/explicit-override policy](embedding-api.md#dimensions-and-encoding);
+legacy output dimensions and normalization are unchanged.
 
-## Unintegrated generation controls
+## Generation controls and remaining restrictions
 
 Generation routes recognize `logprobs`, `top_logprobs` and
 `_debug_render_only`. Enabling them returns HTTP 400 before loading, unloading
@@ -71,12 +74,15 @@ or generating; they are not silently discarded. False/null flags and zero
 `top_logprobs` remain compatible with clients sending disabled defaults.
 Boolean controls are strict, and `top_logprobs` must be an integer from 0 to 20.
 
-Ollama chat/generate also reject explicit top-level `truncate` and `shift`
-booleans until their public policy is integrated. Null/omitted values leave
-the existing `num_keep` and runtime `context_shift` contract unchanged; see
-[ollama-options.md](ollama-options.md). These refusals do not emulate a native
-feature or alter the accepted upstream `num_predict=0` behavior. Other unknown
-SDK annotations retain the existing permissive schema behavior.
+Ollama chat/generate accept the top-level strict boolean `truncate` for
+input context handling. True permits trimming, false rejects oversized input
+before generation even with `options.num_keep`, and null/omitted preserves
+the existing policy (FIM always refuses oversized input). See
+[ollama-options.md](ollama-options.md) for mode-specific behavior. Explicit
+top-level `shift` still returns HTTP 400; null/omitted leaves the existing
+runtime `context_shift` and `num_keep` contract unchanged. These controls do
+not alter the accepted upstream `num_predict=0` behavior. Other unknown SDK
+annotations retain the existing permissive schema behavior.
 
 ## Offline model information
 
@@ -84,18 +90,22 @@ SDK annotations retain the existing permissive schema behavior.
 without a response body. Listing and show do not load inference workers.
 
 `/api/show` includes the current TOML system prompt, the definition's modification
-timestamp, compact metadata for the configured projector, and the GGUF
-`general.license` identifier when present. This identifier is not fetched full
-license text; absent licenses remain empty. License name/link metadata is
-available in `model_info`. TOML edits take effect without rewriting a GGUF cache.
-Header cache schema 9 and independent digest schema 2 are retained in 1.6.0;
-no cache reset or full content rehash is required for this upgrade.
+timestamp, scalar GGUF metadata for the primary and projector artifacts,
+and distinct component license identifiers. With `verbose=true`, it additionally
+exposes GGUF arrays and the primary artifact's ordered tensor inventory across
+all shards. The optional `serving_context_length` gives the explicitly configured
+positive per-slot context, not the model's trained maximum or live allocation.
+Predefined `voices` are returned only from cached native properties of a matching
+ready worker; show does not start or query a worker. See the [API guide](api-compatibility.md)
+for omission rules.
+
+Header cache schema 10 lazily replaces older header entries; independent digest
+schema 2 and envelope 2 remain unchanged. No manual cache reset or full content
+rehash is required for a valid digest cache. Verbose arrays and tensors are not
+persisted. TOML edits take effect without rewriting a GGUF cache.
 `modelfile` remains the original TLlama TOML.
 
 Offline chat diagnostics and qualified thinking controls are described in
-[show-diagnostics.md](show-diagnostics.md). They do not start or interrogate a
-worker; parser identity remains a native-path label rather than a live probe.
-
-This is still compact model information, not full Ollama show parity: verbose
-tensor inventories, arbitrary show-time options and multi-runner manifests
-remain separate work. No new API route is claimed by these metadata additions.
+[show-diagnostics.md](show-diagnostics.md). Parser identity remains a native-path
+label rather than a live probe. Arbitrary show-time options and multi-runner
+manifests remain separate work.

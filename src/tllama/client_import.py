@@ -90,7 +90,7 @@ def _groups(spec, directory, *, stop):
     return groups
 
 
-async def create_from_file(client, model, path, *, force=False, as_json=False, decimal_units=False):
+async def create_from_file(client, model, path, *, force=False, as_json=False, decimal_units=False, parameters=None):
     directory = Path.cwd()
     path = Path(path).expanduser().absolute()
     try:
@@ -104,7 +104,8 @@ async def create_from_file(client, model, path, *, force=False, as_json=False, d
         # Check conflicts and existing repository references before hashing
         # or transferring potentially many gigabytes. Publication rechecks
         # the same constraints atomically; preflight reserves no model name.
-        await client.check_create(model, text, force=force)
+        parameter_kw = {'parameters': parameters} if parameters else {}
+        await client.check_create(model, text, force=force, **parameter_kw)
         groups = await _file_job(_groups, spec, directory) if any(
             source is not None for section, model, source in spec.components) else {}
         uploads = {}
@@ -129,7 +130,7 @@ async def create_from_file(client, model, path, *, force=False, as_json=False, d
                         await client.upload_blob(digest, content)
                 uploads[section].append({'filename': file.name, 'digest': digest})
         async with WaitStatus('Creating model definition…', enabled=not as_json):
-            return await client.create(model, text, uploads=uploads, force=force)
+            return await client.create(model, text, uploads=uploads, force=force, **parameter_kw)
     except (OSError, ValueError) as exc:
         from tllama.model_management_errors import CREATE_HINT, with_contract_hint
         raise ClientError(with_contract_hint(f'Cannot create model: {exc}', CREATE_HINT)) from None

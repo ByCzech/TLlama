@@ -25,7 +25,8 @@ async def test_invalid_delete_body_is_400_and_never_reaches_manager(monkeypatch,
 
 
 @pytest.mark.parametrize('payload', [[], None, 'model', {'model':12}, {'name':[]},
-    {'name':False}, {'runner':[],'model':'a'}])
+    {'name':False}, {'runner':[],'model':'a'}, {'model':'a','verbose':1},
+    {'model':'a','verbose':'true'}])
 async def test_invalid_show_body_never_reads_model_metadata(monkeypatch, payload):
     metadata = AsyncMock(side_effect=AssertionError('invalid input reached metadata'))
     monkeypatch.setattr(ollama.model_manager, 'get_model_metadata', metadata)

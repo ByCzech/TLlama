@@ -1,9 +1,10 @@
 """Guidance for the existing, deliberately different model-management contracts."""
 
 CREATE_HINT = (
-    "TLlama /api/create requires a TLlama TOML string in 'definition' and an "
-    "optional 'uploads' map; Ollama Modelfile and structured create payloads "
-    "are not supported. Use tllama create MODEL --file model.toml with a TLlama daemon."
+    "TLlama /api/create accepts a TLlama TOML string in 'definition' with an "
+    "optional 'uploads' map, or the supported Ollama structured create subset "
+    "with a local 'from' or GGUF 'files' source. Modelfile text, registry imports "
+    "and unsupported fields are not accepted. Use tllama create MODEL --file model.toml with a TLlama daemon."
 )
 
 PULL_HINT = (

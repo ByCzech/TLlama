@@ -20,6 +20,11 @@ def validate_fim_input(request):
 
 
 async def prepare_fim(request, lease, metadata):
+    return await prepare_fim_completion(request.prompt, request.suffix, request.options,
+                                        lease, metadata, format_value=request.format)
+
+
+async def prepare_fim_completion(prefix_text, suffix_text, options, lease, metadata, *, format_value=None):
     inventory = metadata.get("fim")
     order = lease.resolved.fim_order
     if order == "disabled" or not inventory:
@@ -55,8 +60,8 @@ async def prepare_fim(request, lease, metadata):
     if tail and tail != eos_ids:
         raise WorkerProtocolError("Unknown FIM tokenizer suffix framing")
 
-    prefix = await worker.tokenize(request.prompt, add_special=False, parse_special=False)
-    suffix = await worker.tokenize(request.suffix, add_special=False, parse_special=False)
+    prefix = await worker.tokenize(prefix_text, add_special=False, parse_special=False)
+    suffix = await worker.tokenize(suffix_text, add_special=False, parse_special=False)
     pre, suf, mid = (pieces[inventory[key]] for key in ("prefix", "suffix", "middle"))
     if order == "psm":
         tokens = bos + [pre] + prefix + [suf] + suffix + [mid]
@@ -73,8 +78,8 @@ async def prepare_fim(request, lease, metadata):
 
     # Use the same sampling/schema precedence as ordinary generate. Code is
     # literal completion output: no chat template or reasoning-marker splitting.
-    prepared = prepare_completion("", request.options, resolved=lease.resolved,
-                                  metadata_info=metadata, format_value=request.format)
+    prepared = prepare_completion("", options, resolved=lease.resolved,
+                                  metadata_info=metadata, format_value=format_value)
     body = prepared.body()
     body.update(prompt=tokens, preserved_tokens=list(pieces))
     body["stop"] = list(dict.fromkeys([*body.get("stop", []), *pieces]))

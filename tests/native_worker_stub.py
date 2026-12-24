@@ -44,7 +44,7 @@ if '--list-devices' in sys.argv and 'STUB_DISCOVERY' in os.environ:
         print('  (none)', flush=True)
     raise SystemExit(0)
 KEY = Path(arg("--api-key-file")).read_text().strip()
-LOCK = asyncio.Lock()
+LOCK = asyncio.BoundedSemaphore(int(arg("--parallel", "1")))
 HEALTH_READS = 0
 TIMINGS = {"cache_n": 19, "prompt_n": 6, "prompt_ms": 2.5,
            "predicted_n": 10, "predicted_ms": 200.1}
@@ -811,10 +811,11 @@ async def handle(reader, writer):
                                else os.environ.get("STUB_BUILD", "b11552-ec2797836f")),
                 **({"is_sleeping": SLEEPING} if LIFECYCLE else {}),
                 "model_alias": "wrong" if MODE == "wrong-alias" else arg("--alias"),
-                "total_slots": 4 if MODE == "wrong-slots" else 1,
+                "total_slots": int(arg("--parallel", "1")) + (MODE == "wrong-slots"),
                 "model_path": arg("--model"),
                 "default_generation_settings": {"n_ctx": 0 if MODE == "bad-context" else int(os.environ.get('STUB_PUBLIC_CTX',2048))},
-                "modalities": {"vision": "--mmproj" in sys.argv and MODE != 'no-vision'},
+                "modalities": {"vision": "--mmproj" in sys.argv and MODE != 'no-vision',
+                               "audio": "--mmproj" in sys.argv and os.environ.get('STUB_AUDIO') == '1'},
                 "media_marker": "<stub-media>",
                 "bos_token": "<bos>", "eos_token": "<eos>",
                 "chat_template": (Path(arg("--chat-template-file")).read_text() if "--chat-template-file" in sys.argv
@@ -865,6 +866,27 @@ async def handle(reader, writer):
             if body.get('add_special'):
                 tokens = [1, *tokens, 2]
             await json_response(writer, {'tokens': tokens})
+            return
+        if path == "/v1/chat/completions/input_tokens":
+            count_mode = os.environ.get('STUB_CHAT_COUNT', 'normal')
+            if count_mode == 'unsupported':
+                await json_response(writer, {'error': {'message': 'not found'}}, 404)
+            elif count_mode == 'hold':
+                mark('started', 'chat-count')
+                await reader.read()
+                mark('cancelled', 'chat-count')
+            elif count_mode == 'context':
+                # Synthetic media costs deliberately exceed the slot context;
+                # a text-only render cannot discover them.
+                count = 1
+                for message in body['messages']:
+                    content = message['content']
+                    count += len(content) if isinstance(content, str) else sum(
+                        2100 if part['type'] in ('image_url', 'input_audio') else len(part['text']) for part in content)
+                await json_response(writer, {'object': 'response.input_tokens', 'input_tokens': count})
+            else:
+                await json_response(writer, {'object': 'response.input_tokens',
+                                             'input_tokens': True if count_mode == 'invalid' else 37})
             return
         if path == "/apply-template":
             await json_response(writer, {"prompt": "".join(message["content"] for message in body["messages"])})

@@ -202,9 +202,11 @@ and sampling settings remain omitted, so native/model defaults keep applying.
 | `[[lifecycle.device]]` | — | `TLLAMA_DEVICE_LIMITS` (JSON array, replaces whole list) | Empty; nonempty list implies global 0 unless explicitly set |
 | `lifecycle.janitor_interval` | `--janitor-interval` | `TLLAMA_JANITOR_INTERVAL` | `10` seconds |
 | `cache.metadata_ttl` | `--metadata-cache-ttl` | `TLLAMA_METADATA_CACHE_TTL` | `300` seconds |
+| `embedding.allow_unverified_dimensions` | `--allow-unverified-dimensions` / `--no-allow-unverified-dimensions` | `TLLAMA_EMBEDDING_ALLOW_UNVERIFIED_DIMENSIONS` | `false` |
 | `telemetry.memory_source` | `--memory-source` | `TLLAMA_MEMORY_SOURCE` | `auto` |
 | `telemetry.memory_compare` | `--memory-compare` / `--no-memory-compare` | `TLLAMA_MEMORY_COMPARE` | `false` |
-| `runtime.n_ctx` | `--context-length` | `TLLAMA_CONTEXT_LENGTH` | `0` = trained maximum |
+| `runtime.n_ctx` | `--context-length` | `TLLAMA_CONTEXT_LENGTH` | `0` = native fitting or trained context |
+| `runtime.parallel` | `--parallel` | `TLLAMA_RUNTIME_PARALLEL` | `1` |
 | `runtime.device` | `--device` | `TLLAMA_RUNTIME_DEVICE` | automatic selection |
 | `runtime.n_gpu_layers` | `--gpu-layers` | `TLLAMA_RUNTIME_N_GPU_LAYERS` | native fit when automatic |
 | `runtime.n_threads` | `--threads` | `TLLAMA_RUNTIME_N_THREADS` | native automatic |
@@ -241,6 +243,22 @@ K/V types and other supported load settings can override them. Request settings
 retain their existing precedence. `--device none` selects CPU as the global
 default; it does not force every model to use CPU. Backend priority is used
 when no explicit device was resolved; see [backend-priority.md](backend-priority.md).
+
+### Parallel generation
+
+For example, configure the daemon default in server TOML:
+
+```toml
+[runtime]
+parallel = 2
+n_ctx = 4096
+```
+
+`tllamad --parallel 4` overrides the server default. A model's own
+`[runtime].parallel` takes precedence over that default. The native process
+allocates context for its slots, with the effective context per slot reported
+by `ps`. Independent workers can have different slot counts on the same
+device or on different devices. Device residency limits still count workers.
 
 ## Logging and reload
 

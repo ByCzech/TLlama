@@ -16,7 +16,7 @@ from starlette.requests import ClientDisconnect
 from tllama.main import app
 from tllama.native_routes import serve_native
 from tllama.schemas.ollama import OllamaChatRequest, OllamaGenerateRequest
-from tllama.routers import ollama, openai
+from tllama.routers import ollama, openai, anthropic
 
 from test_native_manager import native_manager, records, wait_until
 from test_native_memory_api import payload as memory_payload
@@ -29,6 +29,7 @@ async def public(native_manager, monkeypatch):
                                            '[system]\nprompt="SYSTEM"\n[sampling]\ntemperature=0.4')
     monkeypatch.setattr(ollama, 'model_manager', manager)
     monkeypatch.setattr(openai, 'model_manager', manager)
+    monkeypatch.setattr(anthropic, 'model_manager', manager)
     await manager.start()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://public') as client:
         yield manager, client, name, toml
@@ -76,6 +77,49 @@ async def test_public_text_result_and_stream_use_one_native_worker(public, path,
         assert bodies[-1]['done'] and bodies[-1]['model'] == name
         assert bodies[-1]['prompt_eval_count'] == 6 and bodies[-1]['prompt_eval_cached_count'] == 19
         assert bodies[-1]['eval_duration'] == 200_100_000
+
+
+@pytest.mark.parametrize('stream', [False, True])
+async def test_openai_text_completion_is_literal_and_has_openai_shape(public, stream):
+    manager, client, name, _ = public
+    request = {'model': name, 'prompt': 'Raw prompt', 'stream': stream,
+               'max_tokens': 17, 'temperature': 0.1}
+    if stream:
+        request['stream_options'] = {'include_usage': True}
+    response = await client.post('/v1/completions', json=request)
+    assert response.status_code == 200, response.text
+    if stream:
+        frames = [line[6:] for line in response.text.splitlines() if line.startswith('data: ')]
+        assert frames[-1] == '[DONE]'
+        bodies = [json.loads(frame) for frame in frames[:-1]]
+        assert bodies[-1]['choices'] == []
+        assert bodies[-2]['choices'][0]['finish_reason'] == 'stop'
+    else:
+        bodies = [response.json()]
+        assert bodies[0]['choices'][0]['finish_reason'] == 'stop'
+    assert all(body['object'] == 'text_completion' and body['model'] == name for body in bodies)
+    assert len({body['id'] for body in bodies}) == 1
+    assert bodies[0]['id'].startswith('cmpl-')
+    assert ''.join(choice['text'] for body in bodies for choice in body['choices']) == 'Ahoj světe'
+    assert all(choice['logprobs'] is None for body in bodies for choice in body['choices'])
+    assert bodies[-1]['usage']['prompt_tokens'] == 25
+    [sent] = [r['body'] for r in records(manager.test.roots[0], 'requests') if r['path'] == '/completion']
+    assert sent['prompt'] == 'Raw prompt'
+    assert sent['temperature'] == 0.1 and sent['n_predict'] == 17
+    assert manager.native_snapshot()[0]['leases'] == 0
+
+
+@pytest.mark.parametrize('extra', [
+    {'prompt': ['one', 'two']}, {'prompt': [1, 2]}, {'n': 2}, {'best_of': 2},
+    {'echo': True}, {'logprobs': 0}, {'max_tokens': -1}, {'unknown_option': True},
+    {'stream_options': {'include_usage': True}},
+])
+async def test_openai_text_unsupported_inputs_fail_before_load(public, extra):
+    manager, client, name, _ = public
+    response = await client.post('/v1/completions', json={'model': name, 'prompt': 'hello', **extra})
+    assert response.status_code == 400
+    assert response.json()['error']['type'] == 'invalid_request_error'
+    assert not manager.test.ledger
 
 
 @pytest.mark.parametrize('path', ['/api/chat', '/api/generate'])
@@ -454,3 +498,102 @@ async def test_public_hardware_smoke_entry_point(public, valid, native_memory, m
         assert closed['directory_removed'] and not closed['residency']
     else:
         assert not records(root, 'launch')
+
+
+async def test_public_parallel_preload_queue_and_cancel_preserves_sibling(public, monkeypatch):
+    from dataclasses import replace
+    from starlette.requests import Request
+
+    manager, client, name, _ = public
+    original = manager._native._factory
+
+    def factory(spec):
+        worker = original(replace(spec, transport='tcp'))
+        stream = worker.chat_stream
+        worker.chat_stream = lambda body: stream({**body, 'stub': 'controlled'})
+        return worker
+
+    monkeypatch.setattr(manager._native, '_factory', factory)
+    loaded = await client.post('/api/chat', json={'model': name, 'messages': [],
+                               'options': {'num_parallel': 2, 'num_ctx': 2048}})
+    assert loaded.status_code == 200 and loaded.json()['done_reason'] == 'load'
+    worker = manager.test.ledger[0]
+    pid = worker.pid
+    root = manager.test.roots[0]
+    streams = [asyncio.create_task(client.post('/api/chat', json=request_body(name, '/api/chat', True)))
+               for _ in range(2)]
+    queue = asyncio.Queue()
+    request = OllamaChatRequest(**request_body(name, '/api/chat'))
+    http = Request({'type': 'http'}, queue.get)
+    queued = None
+    try:
+        await wait_until(lambda: worker.active_requests == 2)
+        queued = asyncio.create_task(serve_native(manager, request, api='ollama', http_request=http))
+        await wait_until(lambda: worker.waiting_requests == 1)
+        await wait_until(lambda: len([r for r in records(root, 'requests')
+                         if r['path'] == '/v1/chat/completions']) == 2)
+        assert not any(stream.done() for stream in streams)
+        [stats] = (await client.get('/api/ps?detailed=1')).json()['models']
+        assert stats['pid'] == pid and stats['context_length'] == 2048
+        assert stats['slots'] == {'configured': 2, 'effective': 2, 'active': 2, 'waiting': 1,
+                                  'requested_context': 2048}
+        [compact] = (await client.get('/api/ps')).json()['models']
+        assert 'slots' not in compact
+        await queue.put({'type': 'http.disconnect'})
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(queued, 2)
+        assert worker.waiting_requests == 0
+        assert manager.native_snapshot()[0]['leases'] == 2
+
+        streams[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await streams[0]
+        await wait_until(lambda: (root / 'cancelled').exists())
+        assert not streams[1].done()
+        followup = await asyncio.wait_for(client.post('/v1/chat/completions',
+                                      json=request_body(name, '/v1/chat/completions')), 2)
+        assert followup.status_code == 200
+        assert followup.json()['choices'][0]['message']['content'] == 'Ahoj světe'
+        assert worker.active_requests == 1
+        (root / 'release').touch()
+        result = await asyncio.wait_for(streams[1], 2)
+        assert result.status_code == 200 and json.loads(result.text.splitlines()[-1])['done']
+        assert worker.pid == pid and len(manager.test.ledger) == 1
+        assert manager.native_snapshot()[0]['leases'] == 0
+    finally:
+        tasks = [*streams] + ([queued] if queued is not None else [])
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def test_public_nonstream_disconnect_releases_running_slot(public, monkeypatch):
+    from dataclasses import replace
+    from starlette.requests import Request
+
+    manager, client, name, _ = public
+    original = manager._native._factory
+    monkeypatch.setattr(manager._native, '_factory', lambda spec: original(replace(spec, transport='tcp')))
+    await manager.preload_native_model(name, runtime_overrides={'parallel': 2, 'n_ctx': 2048})
+    worker = manager.test.ledger[0]
+    chat = worker.chat
+    monkeypatch.setattr(worker, 'chat', lambda body: chat({**body, 'stub': 'hold'}))
+    queue = asyncio.Queue()
+    request = OllamaChatRequest(**request_body(name, '/api/chat'))
+    http = Request({'type': 'http'}, queue.get)
+    task = asyncio.create_task(serve_native(manager, request, api='ollama', http_request=http))
+    root = manager.test.roots[0]
+    try:
+        await wait_until(lambda: (root / 'started').exists())
+        await queue.put({'type': 'http.disconnect'})
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(task, 2)
+        await wait_until(lambda: (root / 'cancelled').exists())
+        assert worker.active_requests == worker.waiting_requests == 0
+        assert manager.native_snapshot()[0]['leases'] == 0
+        monkeypatch.setattr(worker, 'chat', chat)
+        result = await client.post('/api/chat', json=request_body(name, '/api/chat'))
+        assert result.status_code == 200 and len(manager.test.ledger) == 1
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

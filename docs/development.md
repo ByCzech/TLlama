@@ -121,6 +121,25 @@ Keep configuration, request validation, native serialization and response
 ownership contracts explicit. Log through module loggers; let entry points
 configure handlers. Do not execute client/model tool calls.
 
+## Keep documentation in sync
+
+For each user-visible change, update the affected current guide, examples,
+CLI help/man pages where applicable and the release changelog. Search other
+guides for obsolete restrictions, defaults and descriptions of the same
+feature; replace contradictory text rather than merely adding a new paragraph.
+Update [README](../README.md) and [features/comparison](features.md) when a
+change adds a practical advantage over the reviewed Ollama or llama.cpp
+interfaces. Attribute native features to their source, link comparison
+evidence in the [feature audit](feature-source-audit.md), and date the review.
+Distinguish implemented/protocol-tested features from native/HW/SDK
+qualification and planned work. Preserve historical checkpoint evidence.
+
+Before a release, check current route inventory, configuration precedence,
+commands, examples, compatibility restrictions and local documentation links
+against the source. Keep packaging/runtime pins aligned with the actual
+release. This is a review requirement, not a claim that documentation is
+automatically generated or exhaustively tested.
+
 ## Release changelog and builds
 
 [CHANGELOG.md](../CHANGELOG.md) summarizes user-visible changes from Git, with

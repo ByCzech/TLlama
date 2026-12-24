@@ -431,3 +431,41 @@ async def test_hardware_smoke_entry_point(factory, case):
         assert "after-non-stream-cancel" in [s["stage"] for s in stages]
         if case == "crash":
             assert stages[-2] == {"stage": "crash-detected", "returncode": -signal.SIGKILL}
+
+
+@pytest.mark.parametrize('count', [1, 2, 4, 6])
+async def test_parallel_slots_queue_cancel_and_recover(factory, count):
+    from contextlib import AsyncExitStack
+
+    worker, root = factory(parallel=count)
+    async with worker:
+        assert worker.props['total_slots'] == count
+        async with AsyncExitStack() as stack:
+            streams = []
+            for _ in range(count):
+                # Each owner has received its first token. The native stub
+                # keeps that stream running until its client disconnects.
+                owner = AsyncExitStack()
+                await stack.enter_async_context(owner)
+                events = await owner.enter_async_context(worker.chat_stream({"stub": "hold"}))
+                await asyncio.wait_for(anext(events), 2)
+                streams.append(owner)
+            assert worker.active_requests == count
+            pending = asyncio.create_task(worker.chat({}))
+            try:
+                async def wait_queued():
+                    while worker.waiting_requests != 1:
+                        await asyncio.sleep(0)
+                await asyncio.wait_for(wait_queued(), 2)
+                assert not pending.done()
+            finally:
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
+            assert worker.waiting_requests == 0 and worker.active_requests == count
+            # Releasing just one owner allows the next request to finish
+            # without having to cancel any of the other occupied slots.
+            await streams[-1].aclose()
+            assert (await asyncio.wait_for(worker.chat({}), 2))["choices"]
+            assert worker.active_requests == count - 1
+            assert worker.process.returncode is None
+        assert worker.active_requests == worker.waiting_requests == 0

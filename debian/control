@@ -21,6 +21,7 @@ Build-Depends:
  python3-jinja2 (>= 3.0.0) <!nocheck>,
  python3-prompt-toolkit (>= 3.0.51) <!nocheck>,
  python3-pydantic (>= 2.0.0) <!nocheck>,
+ python3-python-multipart (>= 0.0.20) <!nocheck>,
  python3-tomlkit (>= 0.13.0) <!nocheck>,
  python3-uvicorn (>= 0.23.0) <!nocheck>
 Standards-Version: 4.7.2
@@ -45,9 +46,10 @@ Depends:
  python3-jinja2 (>= 3.0.0),
  python3-prompt-toolkit (>= 3.0.51),
  python3-pydantic (>= 2.0.0),
+ python3-python-multipart (>= 0.0.20),
  python3-tomlkit (>= 0.13.0),
  python3-uvicorn (>= 0.23.0)
-Recommends: tllama-server (>= 1.2.0~dev+b13368.2-2)
+Recommends: tllama-server (>= 1.2.0~dev+b13368.3-1)
 Suggests: tllama-doc
 Description: local model inference daemon and command-line client
  TLlama serves Ollama-compatible and OpenAI-compatible inference APIs using

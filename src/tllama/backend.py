@@ -4,6 +4,7 @@ import logging
 import threading
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from concurrent.futures import Future
 import itertools
 import json
 import errno
@@ -19,7 +20,7 @@ from typing import Dict, Optional, Any, List, Mapping
 from tllama.config import BackendConfig, ConfigError
 from tllama.daemon_config import current_daemon_config, load_daemon_config
 from tllama.helpers.common import normalize_keep_alive
-from tllama.helpers.gguf_metadata import read_gguf_metadata, build_model_metadata_payload
+from tllama.helpers.gguf_metadata import read_gguf_metadata, build_model_metadata_payload, read_gguf_show
 from tllama.helpers.model_toml import (
     TomlModelError,
     VirtualModelSpec,
@@ -182,6 +183,10 @@ class ModelManager:
         self.config = config or load_daemon_config(False, discover=False).backend
 
         self._metadata_lock = asyncio.Lock()
+        # Shared by synchronous listing/admission workers and async metadata
+        # requests (which also perform their file I/O in worker threads).
+        self._metadata_flights_lock = threading.Lock()
+        self._metadata_flights: dict[tuple[str, int, int], Future] = {}
 
         self.repository = RepositoryStore(self.config.models_dir)
         self.models_dir = self.repository.root
@@ -290,13 +295,8 @@ class ModelManager:
             info = self._build_model_file_info_from_path(model)
             if info is None:
                 raise FileNotFoundError(f"Model '{model_name}' does not point at an existing GGUF")
-            metadata_scanned = False
             try:
-                metadata = load_metadata_cache(self.metadata_cache_dir, model, repository=self.repository)
-                if metadata is None:
-                    metadata = self._get_model_metadata_sync(str(model))
-                    metadata_scanned = metadata is not None
-                    metadata = metadata or {}
+                metadata = self._load_metadata_for_path(model, model_name) or {}
             except Exception as exc:
                 # The native loader remains authoritative for model validity.
                 # Missing optional header recommendations must not invent defaults.
@@ -330,13 +330,6 @@ class ModelManager:
             if (before != after or file_before != file_after or identity_before != identity_after
                     or draft_before != draft_after):
                 continue
-            if metadata_scanned:
-                # Admission must warm the same header cache as /api/show.
-                # Otherwise every request rescans a cold GGUF, even while its
-                # worker remains loaded. Preserve the scanned fingerprint if
-                # the weights change again during the optional cache write.
-                save_metadata_cache(self.metadata_cache_dir, model_name, model, metadata,
-                                    fingerprint=file_after['model'], repository=self.repository)
             fingerprint = {"toml": after, **file_after}
             if resolved.launch.draft is not None:
                 fingerprint['draft'] = draft_after
@@ -795,6 +788,12 @@ class ModelManager:
             overrides = {}
             overrides['model_definition'] = definition
             global_runtime = coerce_runtime_overrides(self.config.runtime_overrides)
+            # Same precedence as resolve_worker_config, before per-request
+            # overrides. Zero is automatic fit/trained context, not a known
+            # configured serving limit. n_ctx is per slot, not the total.
+            context = virtual_spec.runtime.get('n_ctx', self.config.context_length)
+            if isinstance(context, int) and not isinstance(context, bool) and context > 0:
+                overrides['serving_context_length'] = int(context)
             overrides["embedding_configured"] = virtual_spec.runtime.get("embedding", global_runtime.get("embedding", False))
             overrides["embedding_pooling_type"] = int(virtual_spec.runtime.get("pooling_type", global_runtime.get("pooling_type", -1)))
             if virtual_spec.template:
@@ -849,27 +848,15 @@ class ModelManager:
             if cached_value is not None:
                 return cached_value
 
-        persistent_cached_value = await _settle_owned(asyncio.create_task(asyncio.to_thread(
-            load_metadata_cache, self.metadata_cache_dir, model_info["path"], repository=self.repository)))
-
-        if persistent_cached_value is not None:
-            async with self._metadata_lock:
-                self._set_cached_metadata_entry(model_name, fingerprint, persistent_cached_value)
-            return persistent_cached_value
-
         try:
             metadata = await _settle_owned(asyncio.create_task(asyncio.to_thread(
-                self._get_model_metadata_sync, model_info["path"])))
+                self._load_metadata_for_path, Path(model_info["path"]), model_name)))
         except Exception as exc:
             logger.warning("Metadata scan failed for model %s: %s", model_name, exc)
             return None
 
         if metadata is None:
             return None
-
-        await _settle_owned(asyncio.create_task(asyncio.to_thread(
-            save_metadata_cache, self.metadata_cache_dir, model_name, model_info["path"],
-            metadata, repository=self.repository)))
 
         async with self._metadata_lock:
             self._set_cached_metadata_entry(model_name, fingerprint, metadata)
@@ -880,6 +867,77 @@ class ModelManager:
         return {'type': spec.model_type, 'artifacts': {
             role: resolve_repo_relative_path(model, self.models_dir, repository=self.repository).relative_to(self.repository.root).as_posix()
             for role, model, source in spec.components if model is not None}}
+
+    async def model_component_files(self, artifacts):
+        """Expand the declared GGUF components for show, using validated order."""
+        def inspect():
+            result = {}
+            for role, relative in artifacts.items():
+                path = resolve_repo_relative_path(relative, self.models_dir, repository=self.repository)
+                try:
+                    files = gguf_files(path, self._read_metadata_for_path, self.models_dir,
+                                       repository=self.repository)
+                except (ValueError, OSError) as exc:
+                    raise TomlModelError(f'{role}: {exc}') from exc
+                result[role] = [file.relative_to(self.repository.root).as_posix() for file in files]
+            return result
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
+
+    async def show_resident_voices(self, model_name, definition, artifact_files):
+        """Report native voices only for a matching, already-loaded definition."""
+        if definition is None or not artifact_files.get('llm'):
+            return None
+        def fingerprints():
+            current = {'toml': self._toml_fingerprint_for_reference(model_name)}
+            if current['toml'] != definition:
+                return None
+            for role, key in (('llm', 'model'), ('mmproj', 'projector')):
+                files = artifact_files.get(role)
+                path = (resolve_repo_relative_path(files[0], self.models_dir, repository=self.repository)
+                        if files else None)
+                current[key] = (build_model_file_fingerprint(path, repository=self.repository)
+                                if path is not None else None)
+            return current
+        try:
+            current = await _settle_owned(asyncio.create_task(asyncio.to_thread(fingerprints)))
+        except (ValueError, OSError):
+            # The definition/artifact may have disappeared while show ran.
+            return None
+        return self._native.resident_voices(model_name, current) if current is not None else None
+
+    async def show_draft_license(self, artifact_files):
+        """Use the already registered draft header, not a network license lookup."""
+        def inspect():
+            path = resolve_repo_relative_path(artifact_files['draft'][0], self.models_dir,
+                                              repository=self.repository)
+            try:
+                return (self._read_metadata_for_path(path).get('metadata_raw') or {}).get('general.license')
+            except Exception as exc:
+                logger.warning('Draft GGUF license inspection failed: %s', exc)
+                return None
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
+
+    async def verbose_show_metadata(self, artifact_files, primary_role):
+        """Read optional show-only data off the event loop, without a worker."""
+        def inspect():
+            result = {}
+            for role, key in ((primary_role, 'model_info'), ('mmproj', 'projector_info')):
+                if role not in artifact_files or (key == 'projector_info' and role == primary_role):
+                    continue
+                paths = [resolve_repo_relative_path(relative, self.models_dir, repository=self.repository)
+                         for relative in artifact_files[role]]
+                try:
+                    metadata, tensors = read_gguf_show(paths, tensors=key == 'model_info')
+                except Exception as exc:
+                    # Preserve the nonverbose metadata fallback. Never report a
+                    # prefix of a failed shard inventory as a complete list.
+                    logger.warning('Verbose GGUF inspection failed for %s: %s', role, exc)
+                    continue
+                result[key] = metadata
+                if key == 'model_info':
+                    result['tensors'] = tensors
+            return result
+        return await _settle_owned(asyncio.create_task(asyncio.to_thread(inspect)))
 
     def _model_artifacts(self, spec, target_path, source, *, metadata=None):
         projector = self.resolve_mmproj_path(spec, str(source))
@@ -1351,29 +1409,61 @@ class ModelManager:
     def _build_virtual_model_ref_from_toml_path(self, toml_path: Path) -> str:
         return definition_name(toml_path.relative_to(self.models_dir).as_posix())
 
-    def _read_metadata_for_path(self, file_path: Path) -> Dict[str, Any]:
-        """Metadata for a file, from the on-disk cache when it is there.
+    def _load_metadata_for_path(self, file_path: Path, model_name: str | None = None) -> Optional[Dict[str, Any]]:
+        """Share one cache lookup/scan per canonical file revision.
 
-        Used on paths that run per listing, so re-reading a GGUF header
-        every time is worth avoiding; the cache is keyed by the file and
-        invalidates on its own when the file changes.
+        Do not hold the flight registry lock during I/O. Publish the result
+        to waiters before writing the disk cache: a caller may already hold
+        the repository transaction lock that cache publication needs. Keep
+        the flight registered through publication so another caller cannot
+        start a second scan in that interval.
         """
-        cached = load_metadata_cache(self.metadata_cache_dir, file_path, repository=self.repository)
-        if cached is not None:
-            return cached
+        for _ in range(3):
+            fingerprint = build_model_file_fingerprint(file_path, repository=self.repository)
+            key = (fingerprint["path"], fingerprint["size"], fingerprint["mtime_ns"])
+            with self._metadata_flights_lock:
+                flight = self._metadata_flights.get(key)
+                owner = flight is None
+                if owner:
+                    flight = Future()
+                    self._metadata_flights[key] = flight
 
-        metadata = self._get_model_metadata_sync(str(file_path)) or {}
+            if owner:
+                try:
+                    metadata = load_metadata_cache(self.metadata_cache_dir, file_path,
+                                                   repository=self.repository)
+                    scanned = metadata is None
+                    if scanned:
+                        metadata = self._get_model_metadata_sync(str(file_path))
+                    flight.set_result(metadata)
+                    if (scanned and metadata is not None and fingerprint ==
+                            build_model_file_fingerprint(file_path, repository=self.repository)):
+                        save_metadata_cache(
+                            self.metadata_cache_dir,
+                            model_name if model_name is not None else self._strip_gguf_suffix(file_path.name),
+                            file_path, metadata, fingerprint=fingerprint,
+                            repository=self.repository,
+                        )
+                except BaseException as exc:
+                    if not flight.done():
+                        flight.set_exception(exc)
+                    raise
+                finally:
+                    with self._metadata_flights_lock:
+                        del self._metadata_flights[key]
+            else:
+                metadata = flight.result()
 
-        if metadata:
-            save_metadata_cache(
-                self.metadata_cache_dir,
-                self._strip_gguf_suffix(file_path.name),
-                file_path,
-                metadata,
-                repository=self.repository,
-            )
+            # A replacement during the scan must not be returned or stamped
+            # as metadata for the new file revision. Retry with its own key.
+            if fingerprint == build_model_file_fingerprint(file_path, repository=self.repository):
+                return metadata
 
-        return metadata
+        raise OSError(f"GGUF changed repeatedly during metadata read: {file_path}")
+
+    def _read_metadata_for_path(self, file_path: Path) -> Dict[str, Any]:
+        """Cached GGUF header for listing, shard and helper inspection."""
+        return self._load_metadata_for_path(file_path) or {}
 
     def resolve_draft_path(self, spec: VirtualModelSpec, source: str) -> Optional[Path]:
         """Resolve the declared artifact; activation is a separate runtime choice."""

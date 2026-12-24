@@ -9,14 +9,16 @@ import logging
 import os
 import re
 import signal
+import struct
 import tempfile
 from collections import deque
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Mapping, Any
 
 import httpx
 
+from tllama.audio_input import pcm16_wav
 from tllama.worker_config import WorkerLaunchSpec
 from tllama.runtime_fingerprint import evaluate_runtime_fingerprint, RuntimeFingerprintMismatch
 from tllama.worker_ipc import WorkerCredentials, runtime_directory
@@ -74,8 +76,83 @@ class WorkerRequestError(WorkerError):
         super().__init__(f"Native request failed (HTTP {http_status}): {str(message)[:8192]}")
 
 
+def _speech_pcm_format(content_type):
+    """Validate the native raw signed PCM16 contract and retain its rate."""
+    media, *pairs = content_type.split(';')
+    if media.strip().lower() != 'audio/pcm':
+        raise WorkerProtocolError('Native speech response is not a PCM file')
+    params = {}
+    for pair in pairs:
+        key, sep, value = pair.partition('=')
+        key = key.strip().lower()
+        value = value.strip()
+        if not sep or key in params or key not in ('rate', 'channels', 'encoding', 'bits'):
+            raise WorkerProtocolError('Native speech returned invalid PCM format metadata')
+        params[key] = value
+    rate = params.get('rate', '')
+    channels = params.get('channels', '1')  # Mono is implicit in the native contract.
+    if (not re.fullmatch(r'[1-9][0-9]{0,9}', rate) or int(rate) > 2**31 - 1
+            or not re.fullmatch(r'[1-9][0-9]{0,9}', channels) or int(channels) > 2**31 - 1
+            or params.get('encoding', '').lower() != 'signed-int' or params.get('bits') != '16'):
+        raise WorkerProtocolError('Native speech returned invalid PCM16 format metadata')
+    # Preserve the sample rate and explicitly supplied channel count without
+    # resampling or changing the native sample data.
+    media_type = f'audio/pcm;rate={rate}'
+    if 'channels' in params:
+        media_type += f';channels={channels}'
+    return media_type + ';encoding=signed-int;bits=16', 2 * int(channels)
+
+
+def _speech_stream_wav_format(header):
+    """Native streaming WAV is a canonical PCM16 RIFF header, possibly unbounded."""
+    riff, riff_size, wave, fmt, fmt_size, encoding, channels, rate, byte_rate, alignment, bits, data, size = (
+        struct.unpack('<4sI4s4sIHHIIHH4sI', header))
+    if ((riff, wave, fmt, fmt_size, encoding, bits, data) !=
+            (b'RIFF', b'WAVE', b'fmt ', 16, 1, 16, b'data')
+            or not channels or not rate or alignment != channels * 2 or byte_rate != rate * alignment):
+        raise WorkerProtocolError('Native speech returned an invalid streaming PCM16 WAV header')
+    if riff_size == size == 0xffffffff:
+        return alignment, None
+    if size < alignment or size % alignment or riff_size != 36 + size:
+        raise WorkerProtocolError('Native speech returned an invalid streaming WAV length')
+    return alignment, 44 + size
+
+
+async def _speech_stream_chunks(response, frame_size):
+    """Forward complete frames; only buffer a split header or incomplete frame."""
+    header = None if frame_size is None else b''
+    expected = None
+    pending = bytearray()
+    received = emitted = 0
+    async for chunk in response.aiter_bytes():
+        received += len(chunk)
+        if received > _MAX_RESPONSE:
+            raise WorkerProtocolError('Native speech response exceeded the audio size limit')
+        pending.extend(chunk)
+        if header is None:
+            if len(pending) < 44:
+                continue
+            header = bytes(pending[:44])
+            del pending[:44]
+            frame_size, expected = _speech_stream_wav_format(header)
+            if expected is not None and expected > _MAX_RESPONSE:
+                raise WorkerProtocolError('Native speech response exceeded the audio size limit')
+        if expected is not None and received > expected:
+            raise WorkerProtocolError('Native speech exceeded its declared WAV length')
+        aligned = len(pending) - len(pending) % frame_size
+        if not aligned:
+            continue
+        body = header + bytes(pending[:aligned])
+        header = b''
+        del pending[:aligned]
+        emitted += len(body)
+        yield body
+    if not emitted or pending or (expected is not None and received != expected):
+        raise WorkerProtocolError('Native speech returned empty or incomplete audio')
+
+
 class NativeWorker:
-    """Own a single worker and serialize its initial one-slot inference API."""
+    """Own a native worker and queue requests beyond its slot capacity."""
 
     def __init__(self, spec: WorkerLaunchSpec):
         self.spec = spec
@@ -97,7 +174,9 @@ class NativeWorker:
         self._close_task: asyncio.Task | None = None
         self._drainers: list[asyncio.Task] = []
         self._address_seen = asyncio.Event()
-        self._slot = asyncio.Lock()
+        self._slot = asyncio.BoundedSemaphore(spec.parallel)
+        self.active_requests = 0
+        self.waiting_requests = 0
         self._tail: deque[str] = deque(maxlen=128)
         self._load_lines: list[str] = []
         self._load_bytes = 0
@@ -259,7 +338,7 @@ class NativeWorker:
                 pass
         self._client = self._http_client(
             timeout=httpx.Timeout(self.spec.request_timeout, connect=5, write=30, pool=5),
-            limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
+            limits=httpx.Limits(max_connections=max(4, self.spec.parallel), max_keepalive_connections=4),
         )
         while True:
             self._check_alive()
@@ -291,7 +370,7 @@ class NativeWorker:
             except RuntimeFingerprintMismatch as exc:
                 raise WorkerProtocolError(str(exc)) from exc
             if (props.get("model_alias") != self.spec.alias
-                    or type(props.get("total_slots")) is not int or props["total_slots"] != 1):
+                    or type(props.get("total_slots")) is not int or props["total_slots"] != self.spec.parallel):
                 raise WorkerProtocolError("Native alias/slot configuration differs from the launch")
             context = props.get("default_generation_settings", {}).get("n_ctx")
             if type(context) is not int or context <= 0:
@@ -527,17 +606,27 @@ class NativeWorker:
         return payload
 
     @asynccontextmanager
-    async def _response(self, path: str, body: dict):
-        async with self._slot:
+    async def _response(self, path: str, body: dict | None = None, *, method: str = "POST", **request_options):
+        waiting = self._slot.locked()
+        self.waiting_requests += waiting
+        try:
+            await self._slot.acquire()
+        finally:
+            self.waiting_requests -= waiting
+        self.active_requests += 1
+        try:
             self._check_ready()
             try:
-                async with self._client.stream("POST", path, json=body) as response:
+                async with self._client.stream(method, path, json=body, **request_options) as response:
                     if response.status_code >= 400:
                         await self._json_body(response)
                     yield response
             except httpx.HTTPError as exc:
                 self._check_alive()
                 raise WorkerError(f"Native transport failed: {exc}") from exc
+        finally:
+            self.active_requests -= 1
+            self._slot.release()
 
     def _body(self, payload: Mapping[str, Any], *, chat: bool, stream: bool) -> dict:
         body = dict(payload)
@@ -576,6 +665,144 @@ class NativeWorker:
         async with self._response("/v1/embeddings", body) as response:
             return await self._json_body(response)
 
+    def require_audio_input(self):
+        self._require_mode(embedding=False)
+        modalities = (self.props or {}).get('modalities')
+        if not isinstance(modalities, dict) or modalities.get('audio') is not True:
+            raise WorkerRequestError(400, 'This model does not support audio input')
+
+    @asynccontextmanager
+    async def _transcription_response(self, fields, wav, *, stream):
+        self.require_audio_input()
+        data = {**fields, 'model': self.spec.alias, 'response_format': 'json',
+                'stream': 'true' if stream else 'false'}
+        files = {'file': ('audio.wav', wav, 'audio/wav')}
+        async with self._response('/v1/audio/transcriptions', data=data, files=files) as response:
+            yield response
+
+    async def transcribe(self, fields: Mapping[str, str], wav: bytes) -> str:
+        async with self._transcription_response(fields, wav, stream=False) as response:
+            reply = await self._json_body(response)
+        text = reply.get('text')
+        if not isinstance(text, str):
+            raise WorkerProtocolError('Native transcription lacks a text result')
+        return text
+
+    @asynccontextmanager
+    async def transcription_stream(self, fields: Mapping[str, str], wav: bytes):
+        async with self._transcription_response(fields, wav, stream=True) as response:
+            events = self._transcription_events(response)
+            try:
+                yield events
+            finally:
+                await events.aclose()
+
+    async def _transcription_events(self, response):
+        size = 0
+        events = self._events(response, chat=False, terminal_type='transcript.text.done')
+        try:
+            async for event in events:
+                kind = event.get('type')
+                if kind == 'transcript.text.delta':
+                    delta = event.get('delta')
+                    if not isinstance(delta, str):
+                        raise WorkerProtocolError('Native transcription delta must be text')
+                    size += len(delta.encode('utf-8'))
+                    if size > _MAX_RESPONSE:
+                        raise WorkerProtocolError('Native transcription exceeded the text size limit')
+                    yield {'type': kind, 'delta': delta}
+                elif kind == 'transcript.text.done':
+                    text = event.get('text')
+                    if not isinstance(text, str):
+                        raise WorkerProtocolError('Native transcription terminal lacks a text result')
+                    # Reject invalid Unicode before the public response encodes it.
+                    text.encode('utf-8')
+                    result = {'type': kind, 'text': text}
+                    if 'usage' in event:
+                        result['usage'] = self._transcription_usage(event['usage'])
+                    yield result
+                else:
+                    raise WorkerProtocolError('Unexpected native transcription event')
+        finally:
+            await events.aclose()
+
+    @staticmethod
+    def _transcription_usage(usage):
+        keys = ('input_tokens', 'output_tokens', 'total_tokens')
+        if (not isinstance(usage, dict) or usage.get('type') != 'tokens'
+                or any(type(usage.get(key)) is not int or usage[key] < 0 for key in keys)
+                or usage['total_tokens'] != usage['input_tokens'] + usage['output_tokens']):
+            raise WorkerProtocolError('Invalid native transcription token usage')
+        result = {'type': 'tokens', **{key: usage[key] for key in keys}}
+        # Cached-token counts are a native extension, not audio/text breakdowns.
+        if 'input_tokens_details' in usage:
+            details = usage['input_tokens_details']
+            cached = details.get('cached_tokens') if isinstance(details, dict) else None
+            if type(cached) is not int or not 0 <= cached <= usage['input_tokens']:
+                raise WorkerProtocolError('Invalid native transcription cached-token usage')
+            result['input_tokens_details'] = {'cached_tokens': cached}
+        return result
+
+    @asynccontextmanager
+    async def _speech_response(self, payload):
+        self._require_mode(embedding=False)
+        async with self._response('/v1/models', method='GET') as response:
+            models = (await self._json_body(response)).get('data')
+        if not isinstance(models, list):
+            raise WorkerProtocolError('Native model listing lacks a data array')
+        model = next((item for item in models if isinstance(item, dict) and item.get('id') == self.spec.alias), None)
+        if model is None:
+            raise WorkerProtocolError('Native model listing lacks the loaded alias')
+        architecture = model.get('architecture')
+        outputs = architecture.get('output_modalities') if isinstance(architecture, dict) else None
+        if not isinstance(outputs, list) or 'audio' not in outputs:
+            raise WorkerRequestError(400, 'This model does not support audio output')
+
+        body = {**payload, 'model': self.spec.alias}
+        pcm = body.get('response_format') == 'pcm'
+        async with self._response('/v1/audio/speech', body) as response:
+            content_type = response.headers.get('content-type', '')
+            if pcm:
+                media_type, frame_size = _speech_pcm_format(content_type)
+            else:
+                media_type, frame_size = 'audio/wav', None
+                if content_type.split(';', 1)[0].strip().lower() not in ('audio/wav', 'audio/x-wav'):
+                    raise WorkerProtocolError('Native speech response is not a WAV file')
+            yield response, media_type, frame_size
+
+    async def speech(self, payload: Mapping[str, Any]) -> tuple[bytes, str]:
+        audio = bytearray()
+        async with self._speech_response(payload) as (response, media_type, frame_size):
+            async for chunk in response.aiter_bytes():
+                if len(audio) + len(chunk) > _MAX_RESPONSE:
+                    raise WorkerProtocolError('Native speech response exceeded the audio size limit')
+                audio.extend(chunk)
+        if frame_size is not None:
+            if not audio or len(audio) % frame_size:
+                raise WorkerProtocolError('Native speech returned incomplete PCM16 audio frames')
+        else:
+            try:
+                pcm16_wav(audio)
+            except ValueError as exc:
+                raise WorkerProtocolError(f'Native speech returned an invalid WAV: {exc}') from exc
+        return bytes(audio), media_type
+
+    @asynccontextmanager
+    async def speech_stream(self, payload: Mapping[str, Any]):
+        async with self._speech_response(payload) as (response, media_type, frame_size):
+            async with aclosing(_speech_stream_chunks(response, frame_size)) as chunks:
+                # Validate actual audio before committing HTTP response headers.
+                # A native error or empty/truncated first frame is still JSON/HTTP.
+                first = await anext(chunks)
+
+                async def body():
+                    yield first
+                    async for chunk in chunks:
+                        yield chunk
+
+                async with aclosing(body()) as stream:
+                    yield stream, media_type
+
     async def chat(self, payload: Mapping[str, Any]) -> dict:
         self._require_mode(embedding=False)
         async with self._response("/v1/chat/completions", self._body(payload, chat=True, stream=False)) as response:
@@ -585,6 +812,22 @@ class NativeWorker:
         self._require_mode(embedding=False)
         async with self._response("/completion", self._body(payload, chat=False, stream=False)) as response:
             return await self._json_body(response)
+
+    async def count_chat_tokens(self, payload: Mapping[str, Any]) -> int:
+        """Count the prepared chat prompt including native multimodal tokens."""
+        self._require_mode(embedding=False)
+        try:
+            async with self._response("/v1/chat/completions/input_tokens",
+                                      self._body(payload, chat=True, stream=False)) as response:
+                result = await self._json_body(response)
+        except WorkerRequestError as exc:
+            if exc.status_code in (404, 405):
+                raise WorkerRequestError(501, "Native runtime does not support chat input token counting") from exc
+            raise
+        count = result.get("input_tokens")
+        if type(count) is not int or count < 0:
+            raise WorkerProtocolError("Native chat input token count must be a nonnegative integer")
+        return count
 
     async def render_chat(self, payload: Mapping[str, Any]) -> str:
         """Render with the same loaded template and options as chat inference."""
@@ -642,7 +885,7 @@ class NativeWorker:
             finally:
                 await events.aclose()
 
-    async def _events(self, response: httpx.Response, *, chat: bool) -> AsyncIterator[dict]:
+    async def _events(self, response: httpx.Response, *, chat: bool, terminal_type: str | None = None) -> AsyncIterator[dict]:
         if response.headers.get("content-type", "").split(";")[0].strip() != "text/event-stream":
             payload = await self._json_body(response)
             raise WorkerProtocolError(f"Expected native SSE, received JSON: {str(payload)[:1024]}")
@@ -657,6 +900,8 @@ class NativeWorker:
                 data.clear()
                 size = 0
                 if text == "[DONE]":
+                    if terminal_type is not None:
+                        raise WorkerProtocolError("Native stream ended without a complete terminal event")
                     if not chat:
                         raise WorkerProtocolError("Native completion stream used a chat terminal event")
                     terminal = True
@@ -669,7 +914,9 @@ class NativeWorker:
                     raise WorkerProtocolError("Native SSE data must be an object")
                 if "error" in payload:
                     raise WorkerRequestError(response.status_code, payload)
-                if not chat and payload.get("stop") is True:
+                if terminal_type is not None:
+                    terminal = payload.get("type") == terminal_type
+                elif not chat and payload.get("stop") is True:
                     terminal = True
                 yield payload
                 if terminal:

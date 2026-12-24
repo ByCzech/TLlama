@@ -1,16 +1,13 @@
 """Public text Decision over validated transport and an owned model lease."""
 
-import asyncio
 import json
-import anyio
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from starlette.requests import ClientDisconnect
 
 from tllama.decision_contract import MAX_REQUEST_BYTES
 from tllama.native_api import public_error
-from tllama.residency import _settle_owned
+from tllama.native_disconnect import inference_until_disconnect
 from tllama.schemas.decision import DecisionRequest
 
 
@@ -64,33 +61,4 @@ async def serve_decision(manager, request):
 async def decision_response(http_request, manager):
     request = await read_decision_request(http_request)
 
-    async def disconnected():
-        while (await http_request.receive())['type'] != 'http.disconnect':
-            pass
-
-    scope = anyio.CancelScope()
-
-    async def decision_work():
-        # Keep the owner's stop intent active at transport checkpoints even
-        # if an inner AnyIO/HTTPX operation consumes one cancellation.
-        with scope:
-            return await serve_decision(manager, request)
-        raise asyncio.CancelledError
-
-    work = asyncio.create_task(decision_work())
-    watcher = asyncio.create_task(disconnected())
-
-    async def cleanup():
-        scope.cancel()
-        if not watcher.done():
-            watcher.cancel()
-        await asyncio.gather(work, watcher, return_exceptions=True)
-
-    try:
-        done, _ = await asyncio.wait((work, watcher), return_when=asyncio.FIRST_COMPLETED)
-        if work in done:
-            return await work
-        await watcher
-        raise ClientDisconnect()
-    finally:
-        await _settle_owned(asyncio.create_task(cleanup()))
+    return await inference_until_disconnect(http_request, lambda: serve_decision(manager, request))

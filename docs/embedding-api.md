@@ -149,20 +149,64 @@ Image items instead require authoritative usage as described above.
 
 ## Dimensions and encoding
 
-`dimensions`, when supplied, must equal the full GGUF output dimension.
-Use a positive architecture-specific `embedding_length_out` when declared;
-otherwise absent/zero uses `embedding_length`, matching native n_embd_out().
-These can differ: the supplied EmbeddingGemma 2 has hidden width 512 and a
-learned projection to 768 output values. Positive explicit output width is
-authoritative across preflight, vector validation, chunk sizing and base64;
-the hidden width is not an alternative supported `dimensions` value.
-Malformed explicit output metadata is rejected rather than ignored. Metadata
-cache schema 6 refreshes older snapshots missing this key; digest caches stay
-valid. This is declared full native output, with no response-based size guessing.
-Reduction is explicitly unsupported at this checkpoint: no arbitrary vector
-slicing, padding or unverified Matryoshka claim. Other positive dimensions
-receive 400 before embedding inference. A mismatched native output dimension
-is a protocol error.
+Omitting `dimensions` returns the complete output. The native output width
+is the positive architecture-specific `embedding_length_out` if declared,
+otherwise `embedding_length`, matching native n_embd_out(). These may differ
+(e.g. a learned output projection); the hidden width is not independently a
+supported dimension. Invalid native output shape is a protocol error.
+
+For modern `/api/embed` and `/v1/embeddings`, a positive smaller
+`dimensions` is supported when the model declares Matryoshka support.
+The native worker always produces the full vector, which TLlama validates
+before taking the prefix and L2-normalizing it. A zero-norm prefix is a
+protocol error. The legacy `/api/embeddings` contract is unchanged.
+
+By default, absent or negative declarations and dimensions outside any
+declared list are rejected with HTTP 400. To exercise explicit control,
+set the following in server.toml (default false) or in the model TOML:
+
+```toml
+[embedding]
+allow_unverified_dimensions = true
+```
+
+Per-model omission inherits the server value; either explicit boolean
+overrides it. The daemon also supports
+`TLLAMA_EMBEDDING_ALLOW_UNVERIFIED_DIMENSIONS` and
+`--allow-unverified-dimensions` / `--no-allow-unverified-dimensions`.
+Every request that uses an unverified shorter dimension logs a warning;
+the caller accepts the risk of degraded retrieval quality. Even this
+override cannot produce more than the full native width.
+
+A model definition can record its actual supported dimensions:
+
+```toml
+[embedding]
+is_matryoshka = true
+matryoshka_dimensions = [256, 512]
+```
+
+A nonempty list limits reduction to those exact sizes; the full size is
+always allowed. A list alone declares support for those sizes. Explicit
+`is_matryoshka = true` without a nonempty list declares arbitrary shorter
+dimensions, while `false` declares no reduction. Neither field is
+required; their absence means unknown, not an explicit denial. Do not
+declare support unless the model's training/output contract establishes it.
+
+New Hugging Face pulls of GGUF models with declared semantic pooling
+inspect `config.json` in the same remote directory if available. TLlama
+uses an immutable repository revision and requires it to contain the
+downloaded SHA-256 digests for every shard. Only explicit, valid
+`is_matryoshka` / `matryoshka_dimensions` declarations are copied into
+the model TOML. No capability is inferred from filenames, model-family
+names or an upstream model mentioned in a README. A missing, inaccessible
+or malformed config leaves support unknown. No unverified-reduction policy
+is written by import. Local GGUF without a known declaration likewise
+remains unknown; use the model TOML to record verified support explicitly.
+A repeat pull reuses the saved declaration for unchanged weights; when
+replacing weights, an unchanged automatically imported declaration is
+refreshed or removed, while user-edited declarations and the policy
+override remain intact.
 
 OpenAI `encoding_format` supports float (default) and base64. Base64 contains
 the same values as little-endian float32 bytes. Native is always queried for

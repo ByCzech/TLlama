@@ -94,6 +94,7 @@ class _Generation:
     exit_recorded: bool = False
     devices: frozenset[str] = field(default_factory=frozenset)
     last_used: float = 0
+    slot_overrides: dict = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -144,6 +145,7 @@ class NativeResidency:
         self._entries: dict[int, _Generation] = {}
         self._current: dict[str, _Generation] = {}
         self._intents: set[_Intent] = set()
+        self._slot_changes: dict[str, _Intent] = {}
         self._closing = False
         self._shutdown_task: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -377,37 +379,84 @@ class NativeResidency:
     async def _forget_intent(self, intent):
         async with self._condition:
             self._intents.discard(intent)
+            if self._slot_changes.get(intent.name) is intent:
+                del self._slot_changes[intent.name]
+                self._condition.notify_all()
 
     async def _claim_intent(self, intent, num_ctx, keep_alive, operation, runtime_overrides):
         name = intent.name
+        explicit_slots = "parallel" in runtime_overrides
+        ignored_resident = retiring_resident = None
+        pinned_error = None
         while True:
-            self._ensure_open()
+            async with self._condition:
+                self._ensure_open()
+                if intent.aborted:
+                    raise ModelUnloaded(f"Model {name!r} was unloaded before admission")
+                if self._slot_changes.get(name, intent) is not intent:
+                    await self._condition.wait()
+                    continue
+                self._expire_locked()
+                resident = self._current.get(name) or retiring_resident
+                pinned = (resident.slot_overrides if resident is not None
+                          and resident is not ignored_resident and not explicit_slots else {})
+            overrides = {**pinned, **runtime_overrides}
+            if num_ctx is not None and "n_ctx" not in runtime_overrides:
+                overrides.pop("n_ctx", None)
             definition, entry = None, None
             transferred, admitted = False, False
             try:
                 try:
                     try:
-                        definition = await self._resolve(name, num_ctx, **({"runtime_overrides": runtime_overrides} if runtime_overrides else {}))
-                    except Exception:
+                        definition = await self._resolve(
+                            name, num_ctx, **({"runtime_overrides": overrides} if overrides else {}))
+                    except Exception as exc:
+                        if pinned:
+                            # Recheck the stored definition without the pin if
+                            # a changed model/config may have invalidated it.
+                            ignored_resident, pinned_error = resident, exc
+                            continue
                         if not runtime_overrides:
                             await self.unload(name)
                         raise
                     if definition.name != name:
                         raise ValueError("Resolver returned a different public model name")
-                    expected_mode = "embedding" if operation == "text_embedding" else operation
+                    expected_mode = {"text_embedding": "embedding", "asr": "generation", "tts": "generation"}.get(operation, operation)
                     if operation is not None and definition.resolved.launch.mode != expected_mode:
                         raise ValueError(f"Model {name!r} is not configured for {operation}")
+                    if operation in ('asr', 'tts') and definition.resolved.launch.mmproj is None:
+                        purpose = 'transcription' if operation == 'asr' else 'speech synthesis'
+                        raise ValueError(f"Model {name!r} requires an audio projector for {purpose}")
                     if operation == 'text_embedding':
                         embedding_contract(definition.metadata, definition.resolved.launch.pooling_type)
                     async with self._condition:
                         self._ensure_open()
                         if intent.aborted:
                             raise ModelUnloaded(f"Model {name!r} was unloaded before admission")
+                        if self._slot_changes.get(name, intent) is not intent:
+                            continue
                         if intent.load_failure is not None and intent.load_failure[0].same_version(definition):
                             raise intent.load_failure[1]
                         self._expire_locked()
                         entry = self._current.get(name)
+                        # A concurrent preload can publish an override while the
+                        # definition is being resolved outside the residency lock.
+                        pin_owner = entry or retiring_resident
+                        current_pin = (pin_owner.slot_overrides if pin_owner is not None
+                                       and pin_owner is not ignored_resident and not explicit_slots else {})
+                        if current_pin != pinned or (pinned and pin_owner is not resident):
+                            continue
+                        if pinned and definition.fingerprint != resident.definition.fingerprint:
+                            ignored_resident = resident
+                            continue
+                        if (pinned_error is not None and pin_owner is not None and pin_owner is ignored_resident
+                                and definition.fingerprint == pin_owner.definition.fingerprint):
+                            raise pinned_error
+                        launch = definition.resolved.launch
                         if entry is not None and not entry.definition.same_version(definition):
+                            if pinned or explicit_slots or entry.definition.resolved.launch.parallel != launch.parallel:
+                                self._slot_changes[name] = intent
+                                retiring_resident = entry
                             self._retire(entry, "definition changed")
                             entry = None
                         if entry is not None and entry.loaded and entry.worker.state != "ready":
@@ -415,10 +464,23 @@ class NativeResidency:
                             if not entry.exit_recorded:
                                 self._record_failure(entry, "exit", entry.error)
                                 entry.exit_recorded = True
+                            if pinned:
+                                self._slot_changes[name] = intent
+                                retiring_resident = entry
                             self._retire(entry, "worker exited", force=True)
                             entry = None
                         if entry is None:
-                            launch = definition.resolved.launch
+                            predecessors = [previous for previous in self._entries.values()
+                                            if previous.definition.name == name and
+                                            previous.definition.resolved.launch.parallel != launch.parallel]
+                            if predecessors:
+                                if any(previous.state == "cleanup_failed" for previous in predecessors):
+                                    raise ModelCleanupError(f"Could not replace the previous worker for {name!r}")
+                                # Keep later callers from starting a competing
+                                # generation during this slot-count change.
+                                self._slot_changes[name] = intent
+                                await self._condition.wait()
+                                continue
                             devices = (worker_devices(launch) if self._device_mode and launch.device is not None
                                        else frozenset())
                             if self._device_mode and devices and not self._device_admission_locked(devices):
@@ -445,12 +507,19 @@ class NativeResidency:
                                       **({'before_attempt': lambda candidate: self._reserve_candidate(entry, candidate),
                                           'inventory_observer': self._observe_devices} if self._device_mode else {}))
                                       if launch.device is None else self._factory(launch))
-                            entry = _Generation(next(self._numbers), definition, worker)
+                            entry = _Generation(next(self._numbers), definition, worker, slot_overrides=pinned)
                             entry.devices, entry.last_used = devices, self._clock()
                             self._entries[entry.number] = entry
                             self._current[name] = entry
                             entry.load_task = self._owned(self._load_entry(entry))
                             transferred = True
+                        if explicit_slots:
+                            entry.slot_overrides = {"parallel": launch.parallel}
+                            if "n_ctx" in runtime_overrides or num_ctx is not None:
+                                entry.slot_overrides["n_ctx"] = launch.n_ctx
+                        if self._slot_changes.get(name) is intent:
+                            del self._slot_changes[name]
+                            self._condition.notify_all()
                         entry.refs += 1
                         admitted = True
                         intent.entry = entry
@@ -485,8 +554,8 @@ class NativeResidency:
     @asynccontextmanager
     async def lease(self, name: str, *, num_ctx: int | None = None, keep_alive_seconds: float | None = 300,
                     operation: str | None = None, runtime_overrides=None):
-        if operation not in (None, "generation", "embedding", "text_embedding", "decision"):
-            raise ValueError("operation must be generation, embedding, text_embedding, decision or unset for load control")
+        if operation not in (None, "generation", "embedding", "text_embedding", "decision", "asr", "tts"):
+            raise ValueError("operation must be generation, embedding, text_embedding, decision, asr, tts or unset for load control")
         if keep_alive_seconds is not None and (
             isinstance(keep_alive_seconds, bool) or not isinstance(keep_alive_seconds, (int, float))
             or not math.isfinite(keep_alive_seconds) or keep_alive_seconds < 0
@@ -545,6 +614,27 @@ class NativeResidency:
                  "effective_context": (e.worker.props or {}).get("default_generation_settings", {}).get("n_ctx") if e.loaded else None,
                  "error": str(e.error) if e.error is not None else None} for e in self._entries.values()]
 
+    def resident_voices(self, name, fingerprint):
+        """Use only the currently admitted worker's native /props evidence.
+
+        This is a read of owned state, not a lease or a readiness probe. A
+        draining or replaced worker must not advertise stale voice names.
+        """
+        for entry in self._entries.values():
+            worker = entry.worker
+            if (entry.definition.name != name or entry.state != 'ready' or entry.retired
+                    or not entry.loaded or worker.state != 'ready'
+                    or worker.process is None or worker.process.returncode is not None):
+                continue
+            stored = entry.definition.fingerprint
+            if not isinstance(stored, Mapping) or any(stored.get(k) != v for k, v in fingerprint.items()):
+                continue
+            voices = (worker.props or {}).get('voices')
+            if (isinstance(voices, list) and voices and
+                    all(isinstance(voice, str) and voice.strip() and '\0' not in voice for voice in voices)):
+                return list(dict.fromkeys(voices))
+        return None
+
     def reporting_snapshot(self, *, detailed=True) -> list[dict]:
         """Copy owned generations without a lease, I/O, or changes to TTL.
 
@@ -576,7 +666,16 @@ class NativeResidency:
                     key: entry.definition.metadata[key] for key in ('arch', 'parameter_size', 'params', 'bits')
                     if key in entry.definition.metadata},
                 'context_length':(worker.props or {}).get('default_generation_settings', {}).get('n_ctx') if entry.loaded else None,
-                **({'memory': worker.memory_snapshot()} if detailed else {'memory_sizes': worker.memory_sizes()}),
+                **({'memory': worker.memory_snapshot(),
+                    'expires_never': not entry.retired and entry.keep_alive is None,
+                    'slots': {
+                        'configured': entry.definition.resolved.launch.parallel,
+                        'effective': (worker.props or {}).get('total_slots') if entry.loaded else None,
+                        'active': getattr(worker, 'active_requests', None),
+                        'waiting': getattr(worker, 'waiting_requests', None),
+                        'requested_context': entry.definition.resolved.launch.n_ctx,
+                    }}
+                   if detailed else {'memory_sizes': worker.memory_sizes()}),
             })
         return result
 

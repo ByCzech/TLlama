@@ -103,8 +103,9 @@ target/helper pair or GPU. Native load and real drafting remain authoritative.
 
 The optional compact tensor-name summary comes from the already-open GGUF
 reader, with no tensor-value access, second reader or extra full hash. It is
-internal and does not add public `show` fields. Metadata schema 9, digest schema
-2 and cache envelope 2 remain valid. Old cache entries are enriched when their
+internal and distinct from the verbose public tensor inventory. Metadata
+schema 10, digest schema 2 and cache envelope 2 are current. Old header
+entries are refreshed lazily; valid current entries are enriched when their
 specific known-family import is inspected, without a global cache reset. Warm
 ordinary listings do not require the new summary.
 

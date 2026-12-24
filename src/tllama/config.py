@@ -230,10 +230,13 @@ class BackendConfig:
     backend_priority: tuple[str, ...] = DEFAULT_BACKEND_PRIORITY
     memory_source: str = "auto"
     memory_compare: bool = False
+    allow_unverified_dimensions: bool = False
     device_limits: tuple = ()
 
     def __post_init__(self):
         from tllama.device_limits import capacity_config
+        if type(self.allow_unverified_dimensions) is not bool:
+            raise ConfigError("allow_unverified_dimensions must be a boolean")
         try:
             maximum, limits = capacity_config(self.max_loaded_models, self.device_limits)
         except ValueError as exc:
