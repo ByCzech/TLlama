@@ -140,9 +140,12 @@ def permits_native_locality(inference, report):
     """Do not hide incomplete or conflicting observed residency evidence.
 
     Native allocation locality may resolve a missing physical observation
-    or a positive VRAM accounting discrepancy (driver overhead). Evidence
-    of nonlocal residency, a VRAM shortfall or a partial DRM read is left
-    to the existing conservative physical-residency policy.
+    or a positive VRAM accounting discrepancy (driver overhead). Explicitly
+    requested GTT does not contradict native locality when every AMD client
+    on that adapter has no VRAM deficit or GTT excess. Check each adapter
+    independently; never attribute process totals to individual GPU buffers.
+    Unexplained nonlocal residency, a VRAM shortfall or a partial DRM read
+    still prevents the allocation-based fallback.
     """
     if report is None:
         return True
@@ -152,7 +155,8 @@ def permits_native_locality(inference, report):
         return False
     vram = 0
     for adapter in report['devices']:
-        for client in adapter.get('clients', ()):
+        clients = adapter.get('clients', ())
+        for client in clients:
             requested, resident = client['requested_bytes'], client['resident_bytes']
             if 'vram' in requested and requested['vram'] > resident.get('vram', 0):
                 return False
@@ -161,6 +165,10 @@ def permits_native_locality(inference, report):
                 vram += value
             elif (region.startswith(('gtt', 'system', 'stolen'))
                   or region in {'memory', 'cpu'}) and value:
+                if region == 'gtt' and adapter['driver'] == 'amdgpu' and clients:
+                    estimate = _amd_spill(clients)
+                    if estimate is not None and estimate[0] == 0:
+                        continue
                 return False
     return vram >= inference['accelerator_bytes']
 
