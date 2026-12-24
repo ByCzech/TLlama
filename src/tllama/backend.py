@@ -795,6 +795,12 @@ class ModelManager:
             overrides = {}
             overrides['model_definition'] = definition
             global_runtime = coerce_runtime_overrides(self.config.runtime_overrides)
+            # Same precedence as resolve_worker_config, before per-request
+            # overrides. Zero is automatic fit/trained context, not a known
+            # configured serving limit. n_ctx is per slot, not the total.
+            context = virtual_spec.runtime.get('n_ctx', self.config.context_length)
+            if isinstance(context, int) and not isinstance(context, bool) and context > 0:
+                overrides['serving_context_length'] = int(context)
             overrides["embedding_configured"] = virtual_spec.runtime.get("embedding", global_runtime.get("embedding", False))
             overrides["embedding_pooling_type"] = int(virtual_spec.runtime.get("pooling_type", global_runtime.get("pooling_type", -1)))
             if virtual_spec.template:

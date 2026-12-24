@@ -95,3 +95,20 @@ def test_verbose_do_not_publish_incomplete_inventory(show_model, monkeypatch):
     assert 'tensors' not in data
     assert data['model_info']['general.author'] == 'Actual author'
     assert data['projector_info']['custom.singleton'] == [7]
+
+
+@pytest.mark.parametrize('server, local, expected', [
+    (0, None, None), (8192, None, 8192), (2048, 1024, 1024), (8192, 0, None),
+])
+def test_show_context_is_explicit_per_slot_not_trained_or_total(show_model, server, local, expected):
+    from dataclasses import replace
+    manager, client, _, _, definition = show_model
+    manager.config = replace(manager.config, context_length=server)
+    definition.write_text(definition.read_text() + '[runtime]\nparallel=4\n' +
+                          (f'n_ctx={local}\n' if local is not None else ''))
+    response = client.post('/api/show', json={'model': 'm'})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data.get('serving_context_length') == expected
+    assert data['model_info']['llama.context_length'] == 4096
+    assert not manager.native_snapshot()

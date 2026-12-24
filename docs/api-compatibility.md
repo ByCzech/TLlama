@@ -164,6 +164,11 @@ string joins them with newlines. TLlama does not fetch or invent license text. N
 values are represented by null, and nested arrays that gguf-py cannot
 represent faithfully are omitted. No model is loaded for this inspection.
 
+The optional `serving_context_length` is the positive configured `n_ctx`
+per request/slot, using model TOML over server defaults. This is not the
+trained maximum or measured context of a worker with request overrides.
+Automatic context (`0`) and standalone helpers omit it.
+
 ## File transcription
 
 ```bash

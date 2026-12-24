@@ -217,6 +217,8 @@ async def show_model_info(request: ShowRequest):
         "model_info": metadata_info.get("metadata_raw") or {},
         "projector_info": metadata_info.get("projector_info") or {},
         **verbose_metadata,
+        **({"serving_context_length": metadata_info["serving_context_length"]}
+           if not helper and "serving_context_length" in metadata_info else {}),
         "capabilities": capabilities,
         "model_definition": definition_info,
         "artifact_files": artifact_files,
