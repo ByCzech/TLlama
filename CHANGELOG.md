@@ -5,6 +5,15 @@ identify the source; the complete history retains tests, refactoring and
 intermediate development steps. TLlama application versions
 are independent of the separately packaged `tllama-server` native runtime.
 
+## 2.0.1
+
+- Correct `ps` placement on Linux AMD GPUs when all requested VRAM is
+  resident and GTT allocations are intentional. The qualified zero-spill
+  case now reports local placement (100% GPU for fully GPU-assigned
+  inference) instead of `GPU offload, VRAM ?`. Raw DRM measurements and
+  conservative unknown/estimated handling remain unchanged.
+- No native runtime, repository format or dependency changes.
+
 ## 2.0.0
 
 - Add file transcription and speech synthesis, followed by direct inline
