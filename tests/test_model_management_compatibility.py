@@ -216,15 +216,17 @@ async def test_local_modelfile_error_names_toml_before_any_http(tmp_path):
 
 @pytest.mark.parametrize('operation', ['create', 'pull'])
 @pytest.mark.parametrize('stream', [False, True])
-async def test_ollama_python_sdk_receives_actionable_400(monkeypatch, operation, stream):
+async def test_ollama_python_sdk_receives_actionable_error(manager, monkeypatch, operation, stream):
     # Ollama creates default clients at import; keep optional local tests proxy-independent.
     for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):
         monkeypatch.delenv(key, raising=False)
     sdk = pytest.importorskip('ollama')
-    create = Mock(side_effect=AssertionError('SDK foreign create reached repository'))
+    create = Mock(side_effect=AssertionError('SDK missing source reached publication'))
     lookup = AsyncMock(side_effect=AssertionError('SDK registry tag reached HF'))
+    monkeypatch.setattr(routes, 'model_manager', manager)
     monkeypatch.setattr(routes, 'create_definition', create)
-    monkeypatch.setattr(routes.model_manager, 'fetch_hf_file_info', lookup)
+    monkeypatch.setattr('tllama.structured_create.create_definition', create)
+    monkeypatch.setattr(manager, 'fetch_hf_file_info', lookup)
     client = sdk.AsyncClient(host='http://test', transport=httpx.ASGITransport(app=app), trust_env=False)
     try:
         with pytest.raises(sdk.ResponseError) as caught:
@@ -236,8 +238,14 @@ async def test_ollama_python_sdk_receives_actionable_400(monkeypatch, operation,
                 async with aclosing(response):
                     async for _ in response:
                         pass
-        assert caught.value.status_code == 400
-        assert ('TLlama TOML' if operation == 'create' else 'Hugging Face') in str(caught.value)
+        if operation == 'create':
+            assert caught.value.status_code == 404
+            assert 'qwen3:8b' in str(caught.value)
+            assert 'existing local model' in str(caught.value)
+            assert 'Ollama registry' in str(caught.value)
+        else:
+            assert caught.value.status_code == 400
+            assert 'Hugging Face' in str(caught.value)
     finally:
         await client._client.aclose()
     create.assert_not_called()

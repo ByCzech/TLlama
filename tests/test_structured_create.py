@@ -113,6 +113,41 @@ async def test_invalid_structured_create_has_no_definition(api, manager, base, b
     assert not (manager.local_models_dir / 'invalid.toml').exists()
 
 
+
+@pytest.mark.parametrize('stream', [False, True])
+async def test_missing_local_source_returns_actionable_404(api, manager, stream):
+    response = await api.post('/api/create', json={
+        'model': 'new', 'from': 'qwen3:8b', 'stream': stream,
+    })
+    assert response.status_code == 404
+    error = response.json()['error']
+    assert 'qwen3:8b' in error and 'existing local model' in error and 'Ollama registry' in error
+    assert str(manager.models_dir) not in error
+    assert not (manager.local_models_dir / 'new.toml').exists()
+
+
+@pytest.mark.parametrize('stream', [False, True])
+async def test_ollama_sdk_creates_from_local_model(api, manager, base, monkeypatch, stream):
+    from contextlib import aclosing
+    for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):
+        monkeypatch.delenv(key, raising=False)
+    sdk = pytest.importorskip('ollama')
+    client = sdk.AsyncClient(host='http://test', transport=httpx.ASGITransport(app=app), trust_env=False)
+    try:
+        response = await client.create(model='sdk-derived', from_='base', stream=stream,
+                                       parameters={'num_ctx': 8192, 'type_kv': 'q8_0', 'runtime.parallel': 2})
+        if stream:
+            async with aclosing(response):
+                statuses = [event.status async for event in response]
+            assert statuses == ['success']
+        else:
+            assert response.status == 'success'
+    finally:
+        await client._client.aclose()
+    model = spec(manager, 'sdk-derived')
+    assert model.llm_model == spec(manager, 'base').llm_model
+    assert model.runtime == {'n_ctx': 8192, 'type_kv': 'q8_0', 'parallel': 2}
+
 async def test_native_definition_parameters_apply_during_preflight_and_publication(api, manager, base):
     text = (manager.local_models_dir / 'base.toml').read_text()
     payload = {'model': 'custom', 'definition': text, 'parameters': {'num_ctx': 2048}}

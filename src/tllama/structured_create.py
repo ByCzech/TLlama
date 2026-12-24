@@ -43,8 +43,14 @@ def create_structured_definition(manager, request):
         raise FileExistsError('Destination already exists.')
     if request.from_ is not None:
         source = definition_path(manager, request.from_)
-        with source.open('r', encoding='utf-8', newline='') as handle:
-            text = handle.read(2 * 1024 * 1024 + 1)
+        try:
+            with source.open('r', encoding='utf-8', newline='') as handle:
+                text = handle.read(2 * 1024 * 1024 + 1)
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(
+                f"Local TLlama model {request.from_!r} not found. "
+                "'from' requires an existing local model; Ollama registry imports are not supported."
+            ) from exc
         spec = parse_model_toml(text)
         if any(source is not None for _, _, source in spec.components):
             raise ValueError("Source must be an imported local model definition.")
