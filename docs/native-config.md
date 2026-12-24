@@ -1,7 +1,7 @@
 # Native configuration
 
 Default generation/embedding runtime fingerprint in the current source:
-**b13368-e9b506b2f2**; previously supported builds remain accepted. See
+**b13368-74d45976d0**; previously supported builds remain accepted. See
 [runtime-audit-120.md](runtime-audit-120.md) for the
 independent feature audit sets and actual tested configurations.
 The native configuration modules do

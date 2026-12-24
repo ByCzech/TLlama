@@ -85,7 +85,7 @@ for which the native parser uses the last occurrence. The native parser can
 accumulate repeatable options. Use extra arguments for flags outside the
 TLlama-managed worker settings. Discovery probes use their own argument list.
 
-The default generation and embedding fingerprint is `b13368-e9b506b2f2`.
+The default generation and embedding fingerprint is `b13368-74d45976d0`.
 `worker_config.SUPPORTED_RUNTIME_FINGERPRINTS` also accepts previous builds.
 See the [runtime integration and qualification record](runtime-audit-120.md)
 for the native package identity and verification status. Device inventory,
